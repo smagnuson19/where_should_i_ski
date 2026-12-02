@@ -28,6 +28,8 @@ export interface EnsoWaterYear {
 export interface SeasonalMonthPoint {
   month: number;
   monthLabel: string;
+  /** Snowpack values are end-of-month readings, so they are labeled with the last day of the month. */
+  snapshotLabel: string;
   sweMedian: number | null;
   sweElNino: number | null;
   sweLaNina: number | null;
@@ -81,20 +83,21 @@ export interface StormSummaryMetrics {
   avgWinterTempF: number | null;
 }
 
+/** Metrics are null when that sensor reported on too few days that winter (e.g. before snow depth sensors). */
 export interface BenchmarkStormWaterYear {
   wy: number;
   phase: EnsoPhase;
   oni: number;
-  events2in: number;
-  events6in: number;
-  events12in: number;
-  sweEvents05in: number;
-  sweEvents1in: number;
-  max24hSnow: number;
-  max24hSwe: number;
-  totalDailySnowIn: number;
-  subfreezingDays: number;
-  extremeColdDays: number;
+  events2in: number | null;
+  events6in: number | null;
+  events12in: number | null;
+  sweEvents05in: number | null;
+  sweEvents1in: number | null;
+  max24hSnow: number | null;
+  max24hSwe: number | null;
+  totalDailySnowIn: number | null;
+  subfreezingDays: number | null;
+  extremeColdDays: number | null;
   avgStormTempF: number | null;
   avgWinterTempF: number | null;
 }

@@ -14,6 +14,8 @@ import { summarizePctByPhase } from "@/lib/resorts/analysis";
 
 /** Sites whose typical peak SWE is under an inch have no meaningful % of median (same rule as the ingest). */
 const MIN_BASELINE_SWE = 1.0;
+/** A region's winter value needs at least this many reporting sites, so one or two sites can't stand in for a region. */
+const MIN_SITES_PER_WINTER = 3;
 
 function phaseRecord<T>(make: () => T): PhaseRecord<T> {
   return { el_nino: make(), la_nina: make(), neutral: make() };
@@ -44,8 +46,7 @@ export function computeStationRangeStats(
       if (isNum(t)) tavgByYear.set(wy, t);
     }
 
-    const positive = peaks.filter((p) => p.swe > 0).map((p) => p.swe);
-    const baseline = median(positive.length ? positive : peaks.map((p) => p.swe));
+    const baseline = median(peaks.map((p) => p.swe));
     const usableBaseline = baseline !== null && baseline > MIN_BASELINE_SWE ? baseline : null;
     const pctByYear = new Map<number, number>();
     if (usableBaseline) {
@@ -106,19 +107,21 @@ export function summarizeRegion(
     const temps: number[] = [];
     for (const s of members) {
       const p = s.pctByYear.get(wy);
-      if (p !== undefined && p > 0 && p < 400) pcts.push(p);
+      if (p !== undefined && p < 400) pcts.push(p);
       const t = s.tavgByYear.get(wy);
       if (t !== undefined) temps.push(t);
     }
-    if (!pcts.length && !temps.length) continue;
+    const enoughPcts = pcts.length >= MIN_SITES_PER_WINTER;
+    const enoughTemps = temps.length >= MIN_SITES_PER_WINTER;
+    if (!enoughPcts && !enoughTemps) continue;
     years.push({
       waterYear: wy,
       label: enso.label,
       phase: enso.phase,
       oni: enso.oniWinterMean,
       stationCount: pcts.length,
-      pctOfMedian: round(median(pcts), 0),
-      winterTavg: round(mean(temps)),
+      pctOfMedian: enoughPcts ? round(median(pcts), 0) : null,
+      winterTavg: enoughTemps ? round(mean(temps)) : null,
     });
   }
 

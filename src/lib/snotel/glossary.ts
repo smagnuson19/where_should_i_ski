@@ -38,7 +38,8 @@ export const GLOSSARY: Record<GlossaryKey, { term: string; definition: string }>
   },
   peakSwe: {
     term: "Peak SWE",
-    definition: "The most water the snowpack held at any point in the winter, in inches.",
+    definition:
+      "The most water the snowpack held during the winter, in inches, taken from the highest end-of-month reading. A peak in the middle of a month can read slightly low.",
   },
   pctMedian: {
     term: "% of median",

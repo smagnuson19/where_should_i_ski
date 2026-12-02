@@ -25,6 +25,7 @@ interface RegionalChartsProps {
   seasonalIsFullRecord: boolean;
   years: RangeYearRecord[];
   storms: Record<string, Record<string, StormSummaryMetrics>>;
+  benchmarkCount: number;
   regions: Record<string, RegionInfo>;
   elevationBands: ElevationBandInfo[];
   stations: SnotelStation[];
@@ -61,7 +62,7 @@ export function RegionalCharts(props: RegionalChartsProps) {
         defaultOpen
         icon={<TrendingUp className="w-4 h-4 text-pine-600" />}
         title={`How the snowpack builds and melts: ${props.regionName}`}
-        summary={`Monthly snowpack (average site SWE), Oct–Sep, by ENSO phase${seasonNote}.`}
+        summary={`Snowpack at the end of each month (average site SWE), Oct–Sep, by ENSO phase${seasonNote}.`}
       >
         <SweSeasonChart data={adjustedSeasonal} />
       </Disclosure>
@@ -78,7 +79,7 @@ export function RegionalCharts(props: RegionalChartsProps) {
         defaultOpen
         icon={<CloudSnow className="w-4 h-4 text-purple-600" />}
         title="Snowfall days by region"
-        summary="Days per winter with at least 2 in of new snow, from 28 benchmark sites with daily records."
+        summary={`Days per winter with at least 2 in of new snow, from ${props.benchmarkCount} benchmark sites with daily snow depth records.`}
       >
         <StormDaysChart storms={props.storms} regions={props.regions} />
       </Disclosure>

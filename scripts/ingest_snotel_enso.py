@@ -7,10 +7,12 @@ benchmark sites across every region and elevation tier.
 """
 
 import concurrent.futures
+import datetime
 import json
 import math
 import os
 import statistics
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -19,8 +21,26 @@ from collections import defaultdict
 AWDB_BASE = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1"
 ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 
-OUT_DIR = "/workspace/public/data"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(ROOT, "public", "data")
 os.makedirs(OUT_DIR, exist_ok=True)
+
+LAST_WY = 2026
+# AWDB MONTHLY snowpack values are end-of-month readings. A water year counts as a full sensor season only
+# when end-of-Dec through end-of-Apr are all present; this drops partial install years and the manual snow
+# course readings (1-3 spring measurements a year) that AWDB attaches to many SNOTEL sites before ~1980.
+FULL_SEASON_MONTHS = {12, 1, 2, 3, 4}
+WINTER_TEMP_MONTHS = {11, 12, 1, 2, 3}
+# Daily storm metrics need the sensor reporting on at least this share of days, or they are left blank.
+# Most SNOTEL snow depth sensors were only installed between the late 1990s and 2010.
+MIN_DAILY_COVERAGE = 0.8
+SNOW_SEASON_MONTHS = {11, 12, 1, 2, 3, 4}
+# The year-range slider starts at the first water year with at least this many full-season sites.
+MIN_SITES_FOR_FIRST_YEAR = 10
+# Early SNOTEL temperature sensors (mostly 1979-1991) sometimes flatlined at exactly 32 F for months, July included.
+# A water year is treated as stuck when 3+ monthly values, or over 30% of daily values, sit at exactly 32 F.
+STUCK_TEMP_F = 32.0
+TEMP_CODES = ("TAVG", "TMAX", "TMIN")
 
 # Regional hydro-climatic classification mapping HUC2 and State
 REGION_META = {
@@ -209,7 +229,7 @@ def fetch_noaa_oni():
         }
 
     all_years = sorted(raw_seasons.keys())
-    for wy in range(1951, max(all_years) + 1):
+    for wy in range(1951, min(max(all_years), LAST_WY) + 1):
         prev = raw_seasons.get(wy - 1, {})
         curr = raw_seasons.get(wy, {})
         winter_vals = []
@@ -284,6 +304,55 @@ def safe_mean(vals):
     return round(sum(vals) / len(vals), 2)
 
 
+def strip_partial_snow_seasons(wy_months_map):
+    """Drop WTEQ / SNWD from any water year that is not a full sensor season (see FULL_SEASON_MONTHS)."""
+    for mdict in wy_months_map.values():
+        for code in ("WTEQ", "SNWD"):
+            if not FULL_SEASON_MONTHS <= {m for m, v in mdict.items() if code in v}:
+                for v in mdict.values():
+                    v.pop(code, None)
+
+
+def drop_stuck_temps_monthly(wy_months_map):
+    for mdict in wy_months_map.values():
+        for code in TEMP_CODES:
+            if sum(1 for v in mdict.values() if v.get(code) == STUCK_TEMP_F) >= 3:
+                for v in mdict.values():
+                    v.pop(code, None)
+
+
+def drop_stuck_temps_daily(day_map):
+    counts = defaultdict(lambda: [0, 0])  # (water year, element) -> [readings, readings at exactly 32 F]
+    for dt, vals in day_map.items():
+        wy = int(dt[:4]) + (1 if int(dt[5:7]) >= 10 else 0)
+        for code in TEMP_CODES:
+            if code in vals:
+                c = counts[(wy, code)]
+                c[0] += 1
+                c[1] += vals[code] == STUCK_TEMP_F
+    stuck = {key for key, (n, n32) in counts.items() if n32 > 0.3 * n}
+    for dt, vals in day_map.items():
+        wy = int(dt[:4]) + (1 if int(dt[5:7]) >= 10 else 0)
+        for code in TEMP_CODES:
+            if (wy, code) in stuck:
+                vals.pop(code, None)
+
+
+def month_tavg(v):
+    if "TAVG" in v:
+        return v["TAVG"]
+    if "TMAX" in v and "TMIN" in v:
+        return (v["TMAX"] + v["TMIN"]) / 2.0
+    return None
+
+
+def full_winter_mean(mdict, pick):
+    """Nov-Mar mean, only when all five months are present (a missing month would skew the average)."""
+    vals = [pick(mdict[m]) for m in WINTER_TEMP_MONTHS if m in mdict]
+    vals = [x for x in vals if x is not None]
+    return safe_mean(vals) if len(vals) == len(WINTER_TEMP_MONTHS) else None
+
+
 def safe_percentile(vals, q):
     if not vals:
         return None
@@ -348,16 +417,23 @@ def main():
     all_station_data = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
         results = list(ex.map(fetch_monthly_batch, enumerate(batches)))
-        for batch_res in results:
-            if batch_res:
-                all_station_data.extend(batch_res)
+
+    # AWDB times out under load; retry failed batches one at a time rather than silently dropping stations.
+    failed = [i for i, res in enumerate(results) if not res]
+    for i in failed:
+        print(f"  Retrying batch {i+1} ({','.join(batches[i][:3])}...)")
+        results[i] = fetch_monthly_batch((i, batches[i]))
+    still_failed = [i for i in failed if not results[i]]
+    if still_failed:
+        print(f"{len(still_failed)} monthly batches still failing; not writing output.")
+        sys.exit(1)
+    for batch_res in results:
+        all_station_data.extend(batch_res)
 
     print(f"Downloaded full historical monthly series for {len(all_station_data)} stations in {time.time() - t_start:.1f}s.")
 
     # Water year months in order: Oct (10), Nov (11), Dec (12), Jan (1), Feb (2), Mar (3), Apr (4), May (5), Jun (6), Jul (7), Aug (8), Sep (9)
     WY_MONTHS = [10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    WINTER_MONTHS = {11, 12, 1, 2, 3}
-    SPRING_SWE_MONTHS = {1, 2, 3, 4, 5}
 
     # Global accumulators for regional and elevation-band analysis
     # (region_id, elev_band) -> phase -> month -> list of station means
@@ -413,8 +489,10 @@ def main():
         wy_months_map = defaultdict(dict)
         for (yr, mo), vals in ym_data.items():
             wy = yr + 1 if mo >= 10 else yr
-            if 1930 <= wy <= 2026:
+            if 1930 <= wy <= LAST_WY:
                 wy_months_map[wy][mo] = vals
+        strip_partial_snow_seasons(wy_months_map)
+        drop_stuck_temps_monthly(wy_months_map)
 
         # Compute per-Water-Year summary metrics for this station
         wy_summaries = {}
@@ -423,33 +501,18 @@ def main():
             if not enso:
                 continue
 
-            wteq_vals = [mdict[m]["WTEQ"] for m in mdict if "WTEQ" in mdict[m]]
-            spring_wteq = [mdict[m]["WTEQ"] for m in SPRING_SWE_MONTHS if m in mdict and "WTEQ" in mdict[m]]
-            snwd_vals = [mdict[m]["SNWD"] for m in mdict if "SNWD" in mdict[m]]
-
+            wteq_vals = [v["WTEQ"] for v in mdict.values() if "WTEQ" in v]
+            snwd_vals = [v["SNWD"] for v in mdict.values() if "SNWD" in v]
             peak_swe = max(wteq_vals) if wteq_vals else None
-            apr1_swe = mdict.get(4, {}).get("WTEQ")
-            if apr1_swe is None and 3 in mdict and "WTEQ" in mdict[3]:
-                apr1_swe = mdict[3]["WTEQ"]
+            # The end-of-March reading is the April 1 snowpack.
+            apr1_swe = mdict.get(3, {}).get("WTEQ")
             peak_snwd = max(snwd_vals) if snwd_vals else None
 
-            # Winter temperature (Nov - Mar)
-            winter_tavg = []
-            winter_tmax = []
-            winter_tmin = []
-            for m in WINTER_MONTHS:
-                if m in mdict:
-                    if "TAVG" in mdict[m]:
-                        winter_tavg.append(mdict[m]["TAVG"])
-                    elif "TMAX" in mdict[m] and "TMIN" in mdict[m]:
-                        winter_tavg.append((mdict[m]["TMAX"] + mdict[m]["TMIN"]) / 2.0)
-                    if "TMAX" in mdict[m]:
-                        winter_tmax.append(mdict[m]["TMAX"])
-                    if "TMIN" in mdict[m]:
-                        winter_tmin.append(mdict[m]["TMIN"])
+            winter_tavg = full_winter_mean(mdict, month_tavg)
+            winter_tmax = full_winter_mean(mdict, lambda v: v.get("TMAX"))
+            winter_tmin = full_winter_mean(mdict, lambda v: v.get("TMIN"))
 
-            # Estimate snowfall events / positive snow accumulation impulses across the water year
-            # From monthly steps + winter cold precipitation
+            # Positive month-to-month snowpack gains across the water year
             pos_swe_gains = 0.0
             pos_snwd_gains = 0.0
             major_acc_months = 0
@@ -464,12 +527,11 @@ def main():
                     pos_swe_gains += dswe
                 if dsnwd > 1.0:
                     pos_snwd_gains += dsnwd
-                if dswe >= 3.0 or dsnwd >= 12.0:
+                if dswe >= 3.0:
                     major_acc_months += 1
                 prev_swe = curr_swe
                 prev_snwd = curr_snwd
 
-            # Only record water years that have meaningful snow or temp observations
             if peak_swe is None and peak_snwd is None:
                 continue
 
@@ -478,24 +540,22 @@ def main():
                 "phase": enso["phase"],
                 "oni": enso["oniWinterMean"],
                 "peakSwe": round(peak_swe, 1) if peak_swe is not None else None,
-                "aprSwe": round(apr1_swe, 1) if apr1_swe is not None else None,
+                "apr1Swe": round(apr1_swe, 1) if apr1_swe is not None else None,
                 "peakSnwd": round(peak_snwd, 1) if peak_snwd is not None else None,
-                "winterTavg": safe_mean(winter_tavg),
-                "winterTmax": safe_mean(winter_tmax),
-                "winterTmin": safe_mean(winter_tmin),
-                "cumSweGain": round(pos_swe_gains, 1),
-                "cumSnwdGain": round(pos_snwd_gains, 1),
-                "majorPulseMonths": major_acc_months,
+                "winterTavg": winter_tavg,
+                "winterTmax": winter_tmax,
+                "winterTmin": winter_tmin,
+                "cumSweGain": round(pos_swe_gains, 1) if peak_swe is not None else None,
+                "cumSnwdGain": round(pos_snwd_gains, 1) if peak_snwd is not None else None,
+                "majorPulseMonths": major_acc_months if peak_swe is not None else None,
             }
 
+        # SNOTEL Lite (SNTLT) sites measure snow depth but not SWE; they are kept for the map and depth metrics.
         if len(wy_summaries) < 3:
             continue
 
         # Compute station long-term Median, El Niño, La Niña, Neutral stats
-        all_peaks = [v["peakSwe"] for v in wy_summaries.values() if v["peakSwe"] is not None and v["peakSwe"] > 0]
-        if not all_peaks:
-            all_peaks = [v["peakSwe"] for v in wy_summaries.values() if v["peakSwe"] is not None]
-
+        all_peaks = [v["peakSwe"] for v in wy_summaries.values() if v["peakSwe"] is not None]
         median_peak_swe = safe_median(all_peaks) or 0.0
         el_peaks = [v["peakSwe"] for v in wy_summaries.values() if v["phase"] == "el_nino" and v["peakSwe"] is not None]
         la_peaks = [v["peakSwe"] for v in wy_summaries.values() if v["phase"] == "la_nina" and v["peakSwe"] is not None]
@@ -550,9 +610,7 @@ def main():
                         m_el_snwd.append(v["SNWD"])
                     elif ph == "la_nina":
                         m_la_snwd.append(v["SNWD"])
-                tval = v.get("TAVG")
-                if tval is None and "TMAX" in v and "TMIN" in v:
-                    tval = (v["TMAX"] + v["TMIN"]) / 2.0
+                tval = month_tavg(v)
                 if tval is not None:
                     m_all_tavg.append(tval)
                     if ph == "el_nino":
@@ -648,7 +706,7 @@ def main():
             [
                 w["wy"],
                 w["peakSwe"],
-                w["aprSwe"],
+                w["apr1Swe"],
                 w["peakSnwd"],
                 w["winterTavg"],
                 w["winterTmin"],
@@ -715,6 +773,7 @@ def main():
                 val = v.get("value")
                 if dt and val is not None:
                     day_map[dt][el] = float(val)
+        drop_stuck_temps_daily(day_map)
 
         sorted_dates = sorted(day_map.keys())
         wy_daily = defaultdict(lambda: {
@@ -730,20 +789,28 @@ def main():
             "extreme_cold_days": 0,
             "storm_temps": [],
             "winter_temps": [],
+            "snwd_days": 0,
+            "swe_days": 0,
+            "tmax_days": 0,
+            "tmin_days": 0,
         })
 
-        prev_snwd = None
-        prev_swe = None
+        prev_snwd = prev_swe = None
+        prev_snwd_day = prev_swe_day = None
         for dt in sorted_dates:
             vals = day_map[dt]
-            yr = int(dt[:4])
-            mo = int(dt[5:7])
-            wy = yr + 1 if mo >= 10 else yr
-            if wy < 1979 or wy > 2026:
+            day = datetime.date.fromisoformat(dt[:10])
+            mo = day.month
+            wy = day.year + 1 if mo >= 10 else day.year
+            if wy < 1979 or wy > LAST_WY:
                 continue
 
             snwd = vals.get("SNWD")
+            if snwd is not None and not 0 <= snwd < 1000:
+                snwd = None
             swe = vals.get("WTEQ")
+            if swe is not None and not 0 <= swe < 250:
+                swe = None
             tavg = vals.get("TAVG")
             tmax = vals.get("TMAX")
             tmin = vals.get("TMIN")
@@ -751,14 +818,22 @@ def main():
                 tavg = (tmax + tmin) / 2.0
 
             rec = wy_daily[wy]
-            if mo in (11, 12, 1, 2, 3) and tavg is not None and -60 < tavg < 100:
+            if mo in SNOW_SEASON_MONTHS:
+                rec["snwd_days"] += snwd is not None
+                rec["swe_days"] += swe is not None
+            if mo in WINTER_TEMP_MONTHS and tavg is not None and -60 < tavg < 100:
                 rec["winter_temps"].append(tavg)
-            if tmax is not None and tmax <= 32.0:
-                rec["subfreezing_days"] += 1
-            if tmin is not None and tmin <= 10.0:
-                rec["extreme_cold_days"] += 1
+            if tmax is not None:
+                rec["tmax_days"] += 1
+                if tmax <= 32.0:
+                    rec["subfreezing_days"] += 1
+            if tmin is not None:
+                rec["tmin_days"] += 1
+                if tmin <= 10.0:
+                    rec["extreme_cold_days"] += 1
 
-            if snwd is not None and prev_snwd is not None and 0 <= snwd < 1000 and 0 <= prev_snwd < 1000:
+            # Only compare with yesterday's reading so a gap in the record can't become one big "24h" gain.
+            if snwd is not None and prev_snwd is not None and (day - prev_snwd_day).days == 1:
                 dsnwd = snwd - prev_snwd
                 # Filter single-day ultrasonic snow depth glitches (> 48 inches in 24h)
                 if 0 < dsnwd <= 48.0:
@@ -774,7 +849,7 @@ def main():
                     if dsnwd > rec["max_24h_snwd_gain"]:
                         rec["max_24h_snwd_gain"] = round(dsnwd, 1)
 
-            if swe is not None and prev_swe is not None and 0 <= swe < 250 and 0 <= prev_swe < 250:
+            if swe is not None and prev_swe is not None and (day - prev_swe_day).days == 1:
                 dswe = swe - prev_swe
                 if 0 < dswe <= 8.0:
                     if dswe >= 0.5:
@@ -785,31 +860,39 @@ def main():
                         rec["max_24h_swe_gain"] = round(dswe, 2)
 
             if snwd is not None:
-                prev_snwd = snwd
+                prev_snwd, prev_snwd_day = snwd, day
             if swe is not None:
-                prev_swe = swe
+                prev_swe, prev_swe_day = swe, day
 
         station_storm_wys = []
         for wy, r in sorted(wy_daily.items()):
             enso = enso_by_wy.get(wy)
-            if not enso or (r["events_2in"] == 0 and r["swe_events_05in"] == 0):
+            season_days = (datetime.date(wy, 5, 1) - datetime.date(wy - 1, 11, 1)).days
+            winter_days = (datetime.date(wy, 4, 1) - datetime.date(wy - 1, 11, 1)).days
+            year_days = (datetime.date(wy, 10, 1) - datetime.date(wy - 1, 10, 1)).days
+            depth_ok = r["snwd_days"] >= MIN_DAILY_COVERAGE * season_days
+            swe_ok = r["swe_days"] >= MIN_DAILY_COVERAGE * season_days
+            if not enso or not (depth_ok or swe_ok):
                 continue
+            tmax_ok = r["tmax_days"] >= MIN_DAILY_COVERAGE * year_days
+            tmin_ok = r["tmin_days"] >= MIN_DAILY_COVERAGE * year_days
+            winter_ok = len(r["winter_temps"]) >= MIN_DAILY_COVERAGE * winter_days
             entry = {
                 "wy": wy,
                 "phase": enso["phase"],
                 "oni": enso["oniWinterMean"],
-                "events2in": r["events_2in"],
-                "events6in": r["events_6in"],
-                "events12in": r["events_12in"],
-                "sweEvents05in": r["swe_events_05in"],
-                "sweEvents1in": r["swe_events_1in"],
-                "max24hSnow": r["max_24h_snwd_gain"],
-                "max24hSwe": r["max_24h_swe_gain"],
-                "totalDailySnowIn": round(r["total_daily_snowfall_in"], 1),
-                "subfreezingDays": r["subfreezing_days"],
-                "extremeColdDays": r["extreme_cold_days"],
-                "avgStormTempF": safe_mean(r["storm_temps"]),
-                "avgWinterTempF": safe_mean(r["winter_temps"]),
+                "events2in": r["events_2in"] if depth_ok else None,
+                "events6in": r["events_6in"] if depth_ok else None,
+                "events12in": r["events_12in"] if depth_ok else None,
+                "sweEvents05in": r["swe_events_05in"] if swe_ok else None,
+                "sweEvents1in": r["swe_events_1in"] if swe_ok else None,
+                "max24hSnow": r["max_24h_snwd_gain"] if depth_ok else None,
+                "max24hSwe": r["max_24h_swe_gain"] if swe_ok else None,
+                "totalDailySnowIn": round(r["total_daily_snowfall_in"], 1) if depth_ok else None,
+                "subfreezingDays": r["subfreezing_days"] if tmax_ok else None,
+                "extremeColdDays": r["extreme_cold_days"] if tmin_ok else None,
+                "avgStormTempF": safe_mean(r["storm_temps"]) if depth_ok else None,
+                "avgWinterTempF": safe_mean(r["winter_temps"]) if winter_ok else None,
             }
             station_storm_wys.append(entry)
             for rk in (reg, "ALL"):
@@ -843,6 +926,20 @@ def main():
         8: "Aug",
         9: "Sep",
     }
+    SNAPSHOT_LABELS = {
+        10: "Oct 31",
+        11: "Nov 30",
+        12: "Dec 31",
+        1: "Jan 31",
+        2: "Feb 28",
+        3: "Mar 31",
+        4: "Apr 30",
+        5: "May 31",
+        6: "Jun 30",
+        7: "Jul 31",
+        8: "Aug 31",
+        9: "Sep 30",
+    }
 
     regional_aggregates = {}
     all_region_ids = ["ALL"] + list(REGION_META.keys())
@@ -857,6 +954,7 @@ def main():
                 seasonal_cycle.append({
                     "month": mo,
                     "monthLabel": MONTH_LABELS[mo],
+                    "snapshotLabel": SNAPSHOT_LABELS[mo],
                     "sweMedian": safe_mean(bucket.get("swe_median", {}).get(mo, [])),
                     "sweElNino": safe_mean(bucket.get("swe_el_nino", {}).get(mo, [])),
                     "sweLaNina": safe_mean(bucket.get("swe_la_nina", {}).get(mo, [])),
@@ -879,7 +977,7 @@ def main():
                     continue
                 enso = enso_by_wy[wy]
                 swes = [r["peakSwe"] for r in recs if r["peakSwe"] is not None]
-                pcts = [r["pctMedian"] for r in recs if r["pctMedian"] is not None and 0 < r["pctMedian"] < 400]
+                pcts = [r["pctMedian"] for r in recs if r["pctMedian"] is not None and 0 <= r["pctMedian"] < 400]
                 snwds = [r["peakSnwd"] for r in recs if r["peakSnwd"] is not None]
                 tavgs = [r["winterTavg"] for r in recs if r["winterTavg"] is not None]
                 tmins = [r["winterTmin"] for r in recs if r["winterTmin"] is not None]
@@ -910,34 +1008,44 @@ def main():
             }
 
     # Summarize daily storm stats per region & phase
+    storm_metrics = [
+        "events2in",
+        "events6in",
+        "events12in",
+        "sweEvents05in",
+        "sweEvents1in",
+        "max24hSnow",
+        "max24hSwe",
+        "totalDailySnowIn",
+        "subfreezingDays",
+        "extremeColdDays",
+        "avgStormTempF",
+        "avgWinterTempF",
+    ]
     storm_summary_by_region = {}
     for r_id in all_region_ids:
         storm_summary_by_region[r_id] = {}
         for phase in ("all", "el_nino", "la_nina", "neutral"):
             s_recs = daily_storm_stats_by_region.get(r_id, {}).get(phase, [])
-            storm_summary_by_region[r_id][phase] = {
-                "sampleStationYears": len(s_recs),
-                "events2in": safe_mean([x["events2in"] for x in s_recs]),
-                "events6in": safe_mean([x["events6in"] for x in s_recs]),
-                "events12in": safe_mean([x["events12in"] for x in s_recs]),
-                "sweEvents05in": safe_mean([x["sweEvents05in"] for x in s_recs]),
-                "sweEvents1in": safe_mean([x["sweEvents1in"] for x in s_recs]),
-                "max24hSnow": safe_mean([x["max24hSnow"] for x in s_recs]),
-                "max24hSwe": safe_mean([x["max24hSwe"] for x in s_recs]),
-                "totalDailySnowIn": safe_mean([x["totalDailySnowIn"] for x in s_recs]),
-                "subfreezingDays": safe_mean([x["subfreezingDays"] for x in s_recs]),
-                "extremeColdDays": safe_mean([x["extremeColdDays"] for x in s_recs]),
-                "avgStormTempF": safe_mean([x["avgStormTempF"] for x in s_recs if x["avgStormTempF"] is not None]),
-                "avgWinterTempF": safe_mean([x["avgWinterTempF"] for x in s_recs if x["avgWinterTempF"] is not None]),
-            }
+            summary = {"sampleStationYears": sum(1 for x in s_recs if x["events2in"] is not None)}
+            for metric in storm_metrics:
+                summary[metric] = safe_mean([x[metric] for x in s_recs if x[metric] is not None])
+            storm_summary_by_region[r_id][phase] = summary
+
+    full_season_sites = defaultdict(int)
+    for rows in compact_history_by_station.values():
+        for row in rows:
+            if row[1] is not None:
+                full_season_sites[row[0]] += 1
+    earliest_wy = min(wy for wy, n in full_season_sites.items() if n >= MIN_SITES_FOR_FIRST_YEAR)
 
     # Write output JSON files
     core_payload = {
-        "generatedAt": "2026-11-11T21:30:00Z",
+        "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": "USDA NRCS AWDB SNOTEL Network & NOAA CPC Oceanic Niño Index (ONI)",
         "totalStations": len(processed_stations),
-        "earliestWaterYear": 1930,
-        "latestWaterYear": 2026,
+        "earliestWaterYear": earliest_wy,
+        "latestWaterYear": max(full_season_sites),
         "regions": REGION_META,
         "elevationBands": ELEVATION_BANDS,
         "ensoByWaterYear": enso_by_wy,
@@ -958,7 +1066,7 @@ def main():
                 "columns": [
                     "wy",
                     "peakSwe",
-                    "aprSwe",
+                    "apr1Swe",
                     "peakSnwd",
                     "winterTavg",
                     "winterTmin",

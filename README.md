@@ -2,14 +2,14 @@
 
 Two dashboards behind top-level tabs:
 
-- **United States (SNOTEL)**: **954 snow-monitoring USDA NRCS SNOTEL (`SNTL` / `SNTLT`) stations** across Western North America and Alaska against **NOAA CPC Oceanic Niño Index (`ONI`)** El Niño, La Niña and Neutral winters, **Water Year 1930 through 2026**.
+- **United States (SNOTEL)**: **942 snow-monitoring USDA NRCS SNOTEL (`SNTL` / `SNTLT`) stations** across Western North America and Alaska against **NOAA CPC Oceanic Niño Index (`ONI`)** El Niño, La Niña and Neutral winters, **Water Year 1961 through 2026** (default view: since 1981).
 - **Japan (JMA)**: season snowfall for 8 JMA climate regions and 40 WMO stations across El Niño, La Niña and Neutral winters (1953/54–2024/25), from `src/data/jma-enso-snowfall-data.json`.
 
 ## US view
 
 - **Plain-language summary first**: which regions do best and worst in each ENSO phase, updated with every filter, with low-confidence flags when a phase has fewer than 5 winters in the selected years.
 - **US map front and center**: states are shaded with their SNOTEL region's typical peak snowpack (% of median) for the selected phase; click a region to focus the regional charts. Built from the bundled `us-atlas` TopoJSON with `d3-geo` (Albers USA projection, Alaska inset); no tile servers or API keys.
-- **Year-range filter**: dual slider plus presets (All years, Since 1981, Since 1991, Last 20 winters). Map colors, regional medians, % of median, temperatures, storm days, elevation bands and takeaways are recomputed client-side from per-year data.
+- **Year-range filter**: dual slider plus presets (All years, Since 1981 (default), Since 1991, Last 20 winters). Map colors, regional medians, % of median, temperatures, storm days, elevation bands and takeaways are recomputed client-side from per-year data.
 - **Show SNOTEL sites** (off by default): plots every site on the map and lists them; click a site to open its historical popup with live daily snowfall telemetry via `/api/snotel-daily`.
 - **Show ski resorts** (off by default): diamond markers for western US downhill resorts, colored by season **snowfall** (not SWE) from nearby NOAA GHCN-Daily stations, with a SNOTEL snow-depth-gain fallback where needed.
 - **Progressive disclosure**: secondary charts, the elevation-band comparison, the glossary (SWE, snowfall vs. SWE, ONI, % of median, elevation band, ...) and method notes are collapsed by default.
@@ -24,8 +24,21 @@ Two dashboards behind top-level tabs:
 ## Data
 
 - `scripts/build_japan_map.sh`: downloads JMA's forecast-area GIS data, drops distant island groups and simplifies it with `mapshaper` into `src/data/japan-forecast-areas.topo.json` (about 125 KB). `src/lib/japan/map.ts` assigns each area to one of the eight regions.
-- `scripts/ingest_snotel_enso.py`: full ingest of station metadata, per-station water-year histories, ENSO classification and 28 benchmark daily storm records into `public/data/`.
-- `scripts/build_monthly_by_year.py`: per-water-year monthly regional site averages (SWE, snow depth, temperature) by region and elevation band, written to `public/data/snotel-monthly-by-year.json`, so the seasonal curves can be rebuilt for any year range. Run `python3 scripts/build_monthly_by_year.py` (needs network access to the USDA AWDB API, about 2 minutes).
+- `scripts/ingest_snotel_enso.py`: full ingest of station metadata, per-station water-year histories, ENSO classification and 28 benchmark daily storm records into `public/data/` (about 4 minutes).
+- `scripts/build_monthly_by_year.py`: per-water-year monthly regional site averages (SWE, snow depth, temperature) by region and elevation band, written to `public/data/snotel-monthly-by-year.json`, so the seasonal curves can be rebuilt for any year range (about 2 minutes). It reads `snotel-stations.json`, so run it after the ingest:
+
+```bash
+python3 scripts/ingest_snotel_enso.py
+python3 scripts/build_monthly_by_year.py
+```
+
+How the SNOTEL data is read:
+
+- AWDB `MONTHLY` snowpack values (SWE, snow depth) are end-of-month readings; temperatures are monthly means. Peak SWE is the highest end-of-month reading, and the April 1 SWE column is the end-of-March reading.
+- A site's winter counts only when every month-end from December through April is present. That drops partial install years and the one-to-three spring snow surveys AWDB attaches to many sites before about 1980.
+- Daily storm metrics (snowfall days, max 24h snow, sub-freezing days) are left blank for winters when that sensor reported on fewer than 80% of days, so winters before a site's snow depth sensor was installed don't count as zero. Daily changes are only taken between consecutive days.
+- Temperatures for a water year are dropped when the sensor sat at exactly 32 °F for 3+ months (or over 30% of days); this flatline affects about 280 site-winters, mostly 1979–1991.
+- A region's value for a winter needs at least 3 reporting sites.
 - `scripts/ingest_us_snowfall.py`: NOAA GHCN-Daily season snowfall for stations near western US resorts, plus SNOTEL snow-depth-gain fallback → `public/data/us-snowfall.json`.
 - `scripts/ingest_amedas_snow.py`: JMA AMeDAS cold-season (寒候年) snowfall for stations near Japanese resorts → `public/data/amedas-snow.json`.
 - `scripts/build_resorts.py`: OpenSkiData resort registry matched to snowfall stations → `public/data/resorts-us.json` and `public/data/resorts-japan.json`. Refresh once per season:
@@ -49,4 +62,4 @@ Open `http://127.0.0.1:4317` in your browser.
 
 ## Analytics
 
-PostHog is initialized in `src/instrumentation-client.ts` when `NEXT_PUBLIC_POSTHOG_KEY` is set (see `.env.local`); without a key, nothing is sent. Set `NEXT_PUBLIC_POSTHOG_REGION` to `eu` for an EU-hosted project. Events go through the `/ingest` rewrites in `next.config.ts` so ad blockers don't drop them. On Vercel, add both variables to the project's environment variables and redeploy, since `NEXT_PUBLIC_` values are inlined at build time.
+PostHog (`posthog-js`) is initialized in `src/instrumentation-client.ts` when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set (see `.env.local`); without a token, nothing is sent. `NEXT_PUBLIC_POSTHOG_KEY` is still accepted. Set `NEXT_PUBLIC_POSTHOG_REGION` to `eu` for an EU-hosted project. Events go through the `/ingest` rewrites in `next.config.ts` unless `NEXT_PUBLIC_POSTHOG_HOST` points somewhere else. On Vercel, add the variables to the project's environment and redeploy, since `NEXT_PUBLIC_` values are inlined at build time.

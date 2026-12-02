@@ -19,6 +19,7 @@ import { StationHistoryModal } from "@/components/snotel/station-history-modal";
 import { GlossaryPanel, Term } from "@/components/snotel/glossary";
 import { AboutData } from "@/components/snotel/about-data";
 import { TrailHero } from "@/components/trail/trail-hero";
+import { defaultYearRange } from "@/lib/snotel/year-range";
 
 function matchesSearch(st: SnotelStation, q: string) {
   return (
@@ -50,10 +51,10 @@ export function SnotelDashboard() {
   const [activeResort, setActiveResort] = useState<SkiResort | null>(null);
   const [resortModalOpen, setResortModalOpen] = useState(false);
 
-  const firstYear = data?.core.earliestWaterYear ?? 1930;
+  const firstYear = data?.core.earliestWaterYear ?? 1961;
   const lastYear = data?.core.latestWaterYear ?? 2026;
   const range = useMemo(
-    () => customRange ?? { start: firstYear, end: lastYear },
+    () => customRange ?? defaultYearRange(firstYear, lastYear),
     [customRange, firstYear, lastYear]
   );
   const analysis = useRangeAnalysis(data, range.start, range.end, elevBand, selectedRegion);
@@ -89,7 +90,7 @@ export function SnotelDashboard() {
         ) : (
           <>
             <Loader2 className="w-8 h-8 animate-spin text-pine-600" />
-            <p className="text-sm font-medium">Loading 954 SNOTEL sites and 97 winters of ENSO history…</p>
+            <p className="text-sm font-medium">Loading SNOTEL sites and ENSO history…</p>
           </>
         )}
       </div>
@@ -221,7 +222,12 @@ export function SnotelDashboard() {
         />
 
         <GlossaryPanel />
-        <AboutData source={core.source} totalStations={core.totalStations} resortCount={resorts.length || undefined} />
+        <AboutData
+          source={core.source}
+          totalStations={core.totalStations}
+          benchmarkCount={core.benchmarkStormStations.length}
+          resortCount={resorts.length || undefined}
+        />
 
         <StationHistoryModal
           station={activeStation}

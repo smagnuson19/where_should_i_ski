@@ -14,6 +14,11 @@ const MONTH_LABELS: Record<number, string> = {
   4: "Apr", 5: "May", 6: "Jun", 7: "Jul", 8: "Aug", 9: "Sep",
 };
 
+export const SNAPSHOT_LABELS: Record<number, string> = {
+  10: "Oct 31", 11: "Nov 30", 12: "Dec 31", 1: "Jan 31", 2: "Feb 28", 3: "Mar 31",
+  4: "Apr 30", 5: "May 31", 6: "Jun 30", 7: "Jul 31", 8: "Aug 31", 9: "Sep 30",
+};
+
 /** Seasonal SWE / snow depth / temperature curves rebuilt from per-water-year monthly regional medians. */
 export function seasonalCycleForRange(
   file: MonthlyByYearFile,
@@ -39,6 +44,7 @@ export function seasonalCycleForRange(
     return {
       month,
       monthLabel: MONTH_LABELS[month],
+      snapshotLabel: SNAPSHOT_LABELS[month],
       sweMedian: round(median(swe)),
       sweElNino: round(median(pick(0, "el_nino"))),
       sweLaNina: round(median(pick(0, "la_nina"))),
@@ -84,7 +90,9 @@ export function stormSummaryForRange(
     out[regionId] = {};
     for (const key of ["all", ...ENSO_PHASES]) {
       const subset = key === "all" ? records : records.filter((r) => r.phase === key);
-      const metrics = { sampleStationYears: subset.length } as StormSummaryMetrics;
+      const metrics = {
+        sampleStationYears: subset.filter((r) => isNum(r.events2in)).length,
+      } as StormSummaryMetrics;
       for (const metric of STORM_METRICS) {
         metrics[metric] = round(mean(subset.map((r) => r[metric]).filter(isNum)), 2);
       }

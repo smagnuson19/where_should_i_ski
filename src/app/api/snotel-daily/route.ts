@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 
 const AWDB_BASE = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1";
+const DAY_MS = 86_400_000;
+const SNOW_SEASON_MONTHS = new Set([11, 12, 1, 2, 3, 4]);
+/** Storm counts need the sensor reporting on this share of Nov–Apr days (same rule as scripts/ingest_snotel_enso.py). */
+const MIN_COVERAGE = 0.8;
+/** Early temperature sensors sometimes flatlined at exactly 32 °F; a year with over 30% of readings there is dropped. */
+const STUCK_TEMP_F = 32;
+const TEMP_CODES = ["TAVG", "TMAX", "TMIN"] as const;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -67,9 +74,15 @@ export async function GET(request: Request) {
       }
     }
 
+    for (const code of TEMP_CODES) {
+      const rows = Object.values(dayMap).filter((r) => r[code] !== undefined);
+      const stuck = rows.filter((r) => r[code] === STUCK_TEMP_F).length;
+      if (stuck > 0.3 * rows.length) rows.forEach((r) => delete r[code]);
+    }
+
     const sortedDates = Object.keys(dayMap).sort();
-    let prevSnwd: number | null = null;
-    let prevSwe: number | null = null;
+    let prevSnwd: { day: number; value: number } | null = null;
+    let prevSwe: { day: number; value: number } | null = null;
 
     let events2in = 0;
     let events6in = 0;
@@ -78,40 +91,55 @@ export async function GET(request: Request) {
     let max24hSwe = 0;
     let totalDailySnowIn = 0;
     let subfreezingDays = 0;
+    let snwdSeasonDays = 0;
+    let sweSeasonDays = 0;
+    let tmaxDays = 0;
 
     const days = sortedDates.map((d) => {
       const row = dayMap[d];
-      const snwd = row.SNWD ?? null;
-      const swe = row.WTEQ ?? null;
+      const dayNum = Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / DAY_MS;
+      const inSeason = SNOW_SEASON_MONTHS.has(Number(d.slice(5, 7)));
+      const snwd = row.SNWD !== undefined && row.SNWD >= 0 && row.SNWD < 1000 ? row.SNWD : null;
+      const swe = row.WTEQ !== undefined && row.WTEQ >= 0 && row.WTEQ < 250 ? row.WTEQ : null;
       const tavg =
         row.TAVG !== undefined
           ? row.TAVG
           : row.TMAX !== undefined && row.TMIN !== undefined
           ? Number(((row.TMAX + row.TMIN) / 2).toFixed(1))
           : null;
+      if (inSeason && snwd !== null) snwdSeasonDays++;
+      if (inSeason && swe !== null) sweSeasonDays++;
 
+      // Only compare with yesterday's reading so a gap in the record can't become one big "24h" gain.
       let snowfall24h = 0;
-      if (snwd !== null && prevSnwd !== null && snwd > prevSnwd && snwd - prevSnwd <= 48) {
-        snowfall24h = Number((snwd - prevSnwd).toFixed(1));
-        totalDailySnowIn += snowfall24h;
-        if (snowfall24h >= 2) events2in++;
-        if (snowfall24h >= 6) events6in++;
-        if (snowfall24h >= 12) events12in++;
-        if (snowfall24h > max24hSnow) max24hSnow = snowfall24h;
+      if (snwd !== null && prevSnwd && dayNum - prevSnwd.day === 1) {
+        const gain = snwd - prevSnwd.value;
+        if (gain > 0 && gain <= 48) {
+          snowfall24h = Number(gain.toFixed(1));
+          totalDailySnowIn += snowfall24h;
+          if (snowfall24h >= 2) events2in++;
+          if (snowfall24h >= 6) events6in++;
+          if (snowfall24h >= 12) events12in++;
+          if (snowfall24h > max24hSnow) max24hSnow = snowfall24h;
+        }
       }
 
       let sweGain24h = 0;
-      if (swe !== null && prevSwe !== null && swe > prevSwe && swe - prevSwe <= 8) {
-        sweGain24h = Number((swe - prevSwe).toFixed(2));
-        if (sweGain24h > max24hSwe) max24hSwe = sweGain24h;
+      if (swe !== null && prevSwe && dayNum - prevSwe.day === 1) {
+        const gain = swe - prevSwe.value;
+        if (gain > 0 && gain <= 8) {
+          sweGain24h = Number(gain.toFixed(2));
+          if (sweGain24h > max24hSwe) max24hSwe = sweGain24h;
+        }
       }
 
-      if (row.TMAX !== undefined && row.TMAX <= 32) {
-        subfreezingDays++;
+      if (row.TMAX !== undefined) {
+        tmaxDays++;
+        if (row.TMAX <= 32) subfreezingDays++;
       }
 
-      if (snwd !== null) prevSnwd = snwd;
-      if (swe !== null) prevSwe = swe;
+      if (snwd !== null) prevSnwd = { day: dayNum, value: snwd };
+      if (swe !== null) prevSwe = { day: dayNum, value: swe };
 
       return {
         date: d,
@@ -126,18 +154,25 @@ export async function GET(request: Request) {
       };
     });
 
+    const seasonDays = (Date.UTC(wy, 4, 1) - Date.UTC(wy - 1, 10, 1)) / DAY_MS;
+    const yearDays = (Date.UTC(wy, 9, 1) - Date.UTC(wy - 1, 9, 1)) / DAY_MS;
+    const hasSnowDepth = snwdSeasonDays >= MIN_COVERAGE * seasonDays;
+    const hasSwe = sweSeasonDays >= MIN_COVERAGE * seasonDays;
+    const depth = (v: number) => (hasSnowDepth ? v : null);
+
     return NextResponse.json({
       triplet,
       waterYear: wy,
       days,
       summary: {
-        events2in,
-        events6in,
-        events12in,
-        max24hSnow: Number(max24hSnow.toFixed(1)),
-        max24hSwe: Number(max24hSwe.toFixed(2)),
-        totalDailySnowIn: Number(totalDailySnowIn.toFixed(1)),
-        subfreezingDays,
+        hasSnowDepth,
+        events2in: depth(events2in),
+        events6in: depth(events6in),
+        events12in: depth(events12in),
+        max24hSnow: depth(Number(max24hSnow.toFixed(1))),
+        max24hSwe: hasSwe ? Number(max24hSwe.toFixed(2)) : null,
+        totalDailySnowIn: depth(Number(totalDailySnowIn.toFixed(1))),
+        subfreezingDays: tmaxDays >= MIN_COVERAGE * yearDays ? subfreezingDays : null,
       },
     });
   } catch (err: unknown) {

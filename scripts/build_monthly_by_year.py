@@ -11,6 +11,8 @@ water-year range client-side:
                                         + 12 site-mean air temperatures (F), months Oct..Sep
 
 Site means (not medians) match how the full-record regional seasonal curves are aggregated.
+AWDB MONTHLY snowpack values are end-of-month readings (the March value is March 31); temperatures are
+monthly means. Snowpack only counts from full sensor seasons, matching scripts/ingest_snotel_enso.py.
 """
 
 import concurrent.futures
@@ -35,6 +37,13 @@ VALID_RANGE = {
     "TMAX": (-75, 135),
     "TMIN": (-75, 135),
 }
+# A water year's snowpack counts only when end-of-Dec through end-of-Apr readings are all present.
+FULL_SEASON_MONTHS = {12, 1, 2, 3, 4}
+# Region / band / month values backed by fewer sites than this are left blank.
+MIN_SITES = 3
+# Water years where a temperature element sits at exactly 32 F in 3+ months are a stuck sensor, not weather.
+STUCK_TEMP_F = 32.0
+TEMP_CODES = ("TAVG", "TMAX", "TMIN")
 
 
 def fetch_json(url, timeout=90, retries=4):
@@ -75,20 +84,38 @@ def station_months(entry):
                 continue
             raw[(yr, mo)][code] = float(val)
 
+    stuck = defaultdict(int)
+    for (yr, mo), vals in raw.items():
+        for code in TEMP_CODES:
+            if vals.get(code) == STUCK_TEMP_F:
+                stuck[(yr + 1 if mo >= 10 else yr, code)] += 1
+
     out = {}
     for (yr, mo), vals in raw.items():
         wy = yr + 1 if mo >= 10 else yr
         if not (FIRST_WY <= wy <= LAST_WY):
             continue
+        for code in TEMP_CODES:
+            if stuck[(wy, code)] >= 3:
+                vals.pop(code, None)
         tavg = vals.get("TAVG")
         if tavg is None and "TMAX" in vals and "TMIN" in vals:
             tavg = (vals["TMAX"] + vals["TMIN"]) / 2.0
         out[(wy, mo)] = {"swe": vals.get("WTEQ"), "snwd": vals.get("SNWD"), "tavg": tavg}
+
+    for metric in ("swe", "snwd"):
+        months_by_wy = defaultdict(set)
+        for (wy, mo), vals in out.items():
+            if vals[metric] is not None:
+                months_by_wy[wy].add(mo)
+        for (wy, mo), vals in out.items():
+            if not FULL_SEASON_MONTHS <= months_by_wy[wy]:
+                vals[metric] = None
     return out
 
 
 def rounded(values, fn, digits):
-    return round(fn(values), digits) if values else None
+    return round(fn(values), digits) if len(values) >= MIN_SITES else None
 
 
 def main():

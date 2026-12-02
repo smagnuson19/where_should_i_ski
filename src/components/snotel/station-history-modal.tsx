@@ -23,6 +23,7 @@ import {
   RegionInfo,
   SnotelStation,
 } from "@/types/snotel";
+import { SNAPSHOT_LABELS } from "@/lib/snotel/range-seasonal-storms";
 import {
   Area,
   Bar,
@@ -71,6 +72,8 @@ const WY_MONTH_ORDER = [
   { m: "9", label: "Sep" },
 ];
 
+const fmtCount = (v: number | null, unit: string) => (v === null ? "–" : `${v}${unit}`);
+
 interface DailyTraceDay {
   date: string;
   swe: number | null;
@@ -88,13 +91,14 @@ interface DailyTraceResponse {
   waterYear: number;
   days: DailyTraceDay[];
   summary: {
-    events2in: number;
-    events6in: number;
-    events12in: number;
-    max24hSnow: number;
-    max24hSwe: number;
-    totalDailySnowIn: number;
-    subfreezingDays: number;
+    hasSnowDepth: boolean;
+    events2in: number | null;
+    events6in: number | null;
+    events12in: number | null;
+    max24hSnow: number | null;
+    max24hSwe: number | null;
+    totalDailySnowIn: number | null;
+    subfreezingDays: number | null;
   } | null;
 }
 
@@ -172,6 +176,7 @@ export function StationHistoryModal({
 
       return {
         monthLabel: label,
+        snapshotLabel: SNAPSHOT_LABELS[Number(m)],
         sweMedian: adjSwe(pt.sweMedian),
         sweElNino: adjSwe(pt.sweElNino),
         sweLaNina: adjSwe(pt.sweLaNina),
@@ -188,7 +193,7 @@ export function StationHistoryModal({
 
   const parsedHistory = useMemo(() => {
     if (!stationHistoryRows || !station) return [];
-    // Columns: [wy, peakSwe, aprSwe, peakSnwd, winterTavg, winterTmin, cumSnwdGain, majorPulseMonths, pctMedian]
+    // Columns: [wy, peakSwe, apr1Swe, peakSnwd, winterTavg, winterTmin, cumSnwdGain, majorPulseMonths, pctMedian]
     return stationHistoryRows.map((r) => {
       const wy = Number(r[0]);
       const enso = ensoByWaterYear[String(wy)];
@@ -418,14 +423,13 @@ export function StationHistoryModal({
                   Snow Water Equivalent (SWE, inches) — El Niño vs. La Niña vs. Historical Median
                 </h4>
                 <p className="text-[11px] text-slate-600 mb-3">
-                  Monthly water-year snowpack accumulation and melt trajectory adjusted to{" "}
-                  {targetElev.toLocaleString()} ft.
+                  End-of-month snowpack through the water year, adjusted to {targetElev.toLocaleString()} ft.
                 </p>
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={seasonalChartData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e3d9c3" />
-                      <XAxis dataKey="monthLabel" stroke="#6f6d5c" fontSize={11} />
+                      <XAxis dataKey="snapshotLabel" stroke="#6f6d5c" fontSize={11} />
                       <YAxis stroke="#6f6d5c" fontSize={11} unit='"' />
                       <Tooltip
                         contentStyle={{
@@ -685,34 +689,40 @@ export function StationHistoryModal({
                       <div className="bg-slate-100/80 border border-slate-200 rounded p-2">
                         <div className="text-[10px] text-slate-600">Snow Events ≥ 2&quot;</div>
                         <div className="text-sm font-bold text-sky-700">
-                          {dailyTrace.summary.events2in} days
+                          {fmtCount(dailyTrace.summary.events2in, " days")}
                         </div>
                       </div>
                       <div className="bg-slate-100/80 border border-slate-200 rounded p-2">
                         <div className="text-[10px] text-slate-600">Major Storms ≥ 6&quot;</div>
                         <div className="text-sm font-bold text-indigo-700">
-                          {dailyTrace.summary.events6in} days
+                          {fmtCount(dailyTrace.summary.events6in, " days")}
                         </div>
                       </div>
                       <div className="bg-slate-100/80 border border-slate-200 rounded p-2">
                         <div className="text-[10px] text-slate-600">Powder Dump ≥ 12&quot;</div>
                         <div className="text-sm font-bold text-purple-700">
-                          {dailyTrace.summary.events12in} days
+                          {fmtCount(dailyTrace.summary.events12in, " days")}
                         </div>
                       </div>
                       <div className="bg-slate-100/80 border border-slate-200 rounded p-2">
                         <div className="text-[10px] text-slate-600">Max 24h Snowfall</div>
                         <div className="text-sm font-bold text-emerald-700">
-                          {dailyTrace.summary.max24hSnow}&quot;
+                          {fmtCount(dailyTrace.summary.max24hSnow, '"')}
                         </div>
                       </div>
                       <div className="bg-slate-100/80 border border-slate-200 rounded p-2">
                         <div className="text-[10px] text-slate-600">Sub-Freezing Days</div>
                         <div className="text-sm font-bold text-amber-700">
-                          {dailyTrace.summary.subfreezingDays} days
+                          {fmtCount(dailyTrace.summary.subfreezingDays, " days")}
                         </div>
                       </div>
                     </div>
+                  )}
+                  {dailyTrace.summary && !dailyTrace.summary.hasSnowDepth && (
+                    <p className="text-[11px] text-amber-700 mb-3">
+                      This site&apos;s snow depth sensor wasn&apos;t reporting for most of this winter, so snowfall days
+                      can&apos;t be counted. The SWE trace is still shown.
+                    </p>
                   )}
 
                   <div className="h-64 w-full">

@@ -28,10 +28,15 @@ export const PHASE_STYLE: Record<EnsoPhase, { text: string; chip: string; active
   },
 };
 
+/** The automated SNOTEL network was largely in place by water year 1981; earlier winters rest on far fewer sites. */
+export function defaultYearRange(first: number, last: number): YearRange {
+  return { start: Math.max(first, 1981), end: last };
+}
+
 export function yearRangePresets(first: number, last: number) {
   return [
     { id: "all", label: "All years", range: { start: first, end: last } },
-    { id: "1981", label: "Since 1981", range: { start: Math.max(first, 1981), end: last } },
+    { id: "1981", label: "Since 1981", range: defaultYearRange(first, last) },
     { id: "1991", label: "Since 1991", range: { start: Math.max(first, 1991), end: last } },
     { id: "last20", label: "Last 20 winters", range: { start: Math.max(first, last - 19), end: last } },
   ];

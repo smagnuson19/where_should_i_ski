@@ -114,6 +114,7 @@ export function RegionalDetails(props: RegionalDetailsProps) {
         seasonalIsFullRecord={!props.seasonal}
         years={props.summaries[selectedRegion]?.years ?? []}
         storms={props.storms}
+        benchmarkCount={core.benchmarkStormStations.length}
         regions={core.regions}
         elevationBands={core.elevationBands}
         stations={props.stations}

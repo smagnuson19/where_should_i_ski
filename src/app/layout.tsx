@@ -23,7 +23,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Find the Snow — Snowpack & ENSO in the US (SNOTEL) and Japan (JMA)",
   description:
-    "See how El Niño, La Niña and Neutral winters shift mountain snowpack: a US map of 954 USDA NRCS SNOTEL sites (water years 1930–2026) with a year-range filter, plus the Japan JMA regional snowfall dashboard (1953/54–2024/25).",
+    "See how El Niño, La Niña and Neutral winters shift mountain snowpack: a US map of 942 USDA NRCS SNOTEL sites (water years 1961–2026) with a year-range filter, plus the Japan JMA regional snowfall dashboard (1953/54–2024/25).",
 };
 
 export default function RootLayout({

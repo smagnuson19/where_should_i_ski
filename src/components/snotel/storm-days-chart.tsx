@@ -15,9 +15,9 @@ export function StormDaysChart({ storms, regions }: StormDaysChartProps) {
     const s = storms[id] || {};
     return {
       region: regions[id].shortName,
-      elNino: s.el_nino?.events2in ?? 0,
-      laNina: s.la_nina?.events2in ?? 0,
-      all: s.all?.events2in ?? 0,
+      elNino: s.el_nino?.events2in ?? null,
+      laNina: s.la_nina?.events2in ?? null,
+      all: s.all?.events2in ?? null,
     };
   });
 
