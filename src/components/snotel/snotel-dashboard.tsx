@@ -19,7 +19,10 @@ import { StationHistoryModal } from "@/components/snotel/station-history-modal";
 import { GlossaryPanel, Term } from "@/components/snotel/glossary";
 import { AboutData } from "@/components/snotel/about-data";
 import { TrailHero } from "@/components/trail/trail-hero";
+import { ElNinoTracker } from "@/components/tracker/el-nino-tracker";
 import { defaultYearRange } from "@/lib/snotel/year-range";
+
+const HISTORY_ID = "historical-snowpack";
 
 function matchesSearch(st: SnotelStation, q: string) {
   return (
@@ -121,22 +124,40 @@ export function SnotelDashboard() {
       <TrailHero>
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-950">
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-950">2026/2027 El Niño Tracker</h1>
+            <span className="inline-flex items-center rounded-full bg-orange-500/15 border border-orange-500/40 px-2.5 py-0.5 text-xs font-medium text-orange-800">
+              El Niño Advisory
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-3xl">
+            Today&apos;s <Term k="swe">snow water equivalent</Term> at {core.totalStations} USDA NRCS{" "}
+            <Term k="snotel">SNOTEL</Term> sites, compared with the NRCS median for this date and rolled up by river
+            basin, with the El Niño peak projection drawn over the map.{" "}
+            <a href={`#${HISTORY_ID}`} className="font-medium text-pine-700 hover:underline whitespace-nowrap">
+              See how past winters compare ↓
+            </a>
+          </p>
+        </div>
+      </TrailHero>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2 pb-16 space-y-5">
+        <ElNinoTracker data={data} />
+
+        <section id={HISTORY_ID} className="scroll-mt-20 border-t border-slate-300/80 pt-8 space-y-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-950">
               Western US Snowpack in El Niño, La Niña &amp; Neutral Winters
-            </h1>
+            </h2>
             <span className="inline-flex items-center rounded-full bg-slate-950/5 border border-slate-950/25 px-2.5 py-0.5 text-xs font-medium text-slate-800 font-mono">
               {core.totalStations} SNOTEL Sites · WY {firstYear}–{lastYear}
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-3xl">
-            Historical snowpack analysis across {core.totalStations} USDA NRCS <Term k="snotel">SNOTEL</Term> mountain
-            stations ({lastYear - firstYear + 1} <Term k="waterYear">water years</Term>). Select an{" "}
-            <Term k="enso">ENSO</Term> phase, year window, or elevation band below — every map, ranking, and chart updates
-            instantly.
+            Historical snowpack analysis across {core.totalStations} SNOTEL mountain stations (
+            {lastYear - firstYear + 1} <Term k="waterYear">water years</Term>). Select an <Term k="enso">ENSO</Term>{" "}
+            phase, year window, or elevation band below — every map, ranking, and chart updates instantly.
           </p>
-        </div>
-      </TrailHero>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2 pb-16 space-y-5">
+        </section>
+
         <PlainSummary
           summaries={analysis.summaries}
           regions={core.regions}

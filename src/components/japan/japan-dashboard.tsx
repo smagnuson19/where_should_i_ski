@@ -25,10 +25,12 @@ import { RankedRegion } from "@/lib/snotel/story";
 import { formatPct } from "@/lib/snotel/enso-scale";
 import { winterSpan } from "@/lib/snotel/year-range";
 import { TrailHero } from "@/components/trail/trail-hero";
+import { JapanSeasonTracker } from "@/components/japan/japan-season-tracker";
 
 const dataset = rawData as unknown as JmaEnsoDataset;
 const FIRST_YEAR = dataset.historical_winters[0].winter_end_year;
 const LAST_YEAR = dataset.historical_winters[dataset.historical_winters.length - 1].winter_end_year;
+const FULL_RANGE: YearRange = { start: FIRST_YEAR, end: LAST_YEAR };
 const NAME_JA = Object.fromEntries(dataset.regions.map((r) => [r.region_id, r.name_ja]));
 
 export function JapanDashboard() {
@@ -41,7 +43,7 @@ export function JapanDashboard() {
   const [activeResort, setActiveResort] = useState<SkiResort | null>(null);
   const [resortModalOpen, setResortModalOpen] = useState(false);
 
-  const range = useMemo(() => customRange ?? { start: FIRST_YEAR, end: LAST_YEAR }, [customRange]);
+  const range = customRange ?? FULL_RANGE;
   const analysis = useMemo(() => analyzeJapan(dataset, range), [range]);
   const { resorts, stats: resortStats } = useJapanResorts(range);
   const rankedByPhase = useMemo(
@@ -91,13 +93,23 @@ export function JapanDashboard() {
           </div>
           <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-3xl">
             Season snowfall at {dataset.stations.length} <GlossaryTerm entry={JAPAN_GLOSSARY.jma}>JMA</GlossaryTerm>{" "}
-            weather stations, grouped into eight climate regions, over {LAST_YEAR - FIRST_YEAR + 1} winters. Pick an{" "}
-            <GlossaryTerm entry={JAPAN_GLOSSARY.enso}>ENSO</GlossaryTerm> phase or year window below — the map, ranking
-            and charts all update.
+            weather stations, grouped into eight climate regions, over {LAST_YEAR - FIRST_YEAR + 1} winters. This
+            season&apos;s snowfall so far is tracked live first. Below it, pick an{" "}
+            <GlossaryTerm entry={JAPAN_GLOSSARY.enso}>ENSO</GlossaryTerm> phase or year window and the map, ranking and
+            charts all update.
           </p>
         </div>
       </TrailHero>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2 pb-16 space-y-5">
+        <div className="border-b border-slate-300/80 pb-8">
+          <JapanSeasonTracker
+            dataset={dataset}
+            range={FULL_RANGE}
+            selectedRegion={selectedRegion}
+            onSelectRegion={setSelectedRegion}
+          />
+        </div>
+
         <section className="rounded-2xl border border-pine-500/25 bg-gradient-to-br from-pine-50/35 via-slate-50/80 to-slate-50/60 p-4 sm:p-5 space-y-3.5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm sm:text-base font-bold text-slate-950 flex items-center gap-2">

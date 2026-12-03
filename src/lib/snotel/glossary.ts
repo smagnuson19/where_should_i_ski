@@ -8,7 +8,8 @@ export type GlossaryKey =
   | "pctMedian"
   | "waterYear"
   | "elevBand"
-  | "lowConfidence";
+  | "lowConfidence"
+  | "huc";
 
 export const GLOSSARY: Record<GlossaryKey, { term: string; definition: string }> = {
   snotel: {
@@ -60,5 +61,10 @@ export const GLOSSARY: Record<GlossaryKey, { term: string; definition: string }>
     term: "Low confidence",
     definition:
       "Fewer than 5 winters of that ENSO phase fall in the selected years, so a single unusual winter can swing the result.",
+  },
+  huc: {
+    term: "HUC (hydrologic unit)",
+    definition:
+      "A USGS watershed code. Each pair of digits nests a smaller drainage, so a 6-digit HUC is a river basin such as the Upper Colorado's Gunnison, the same basins NRCS uses on its snowpack maps.",
   },
 };

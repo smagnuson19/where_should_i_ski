@@ -14,6 +14,19 @@ Two dashboards behind top-level tabs:
 - **Show ski resorts** (off by default): diamond markers for western US downhill resorts, colored by season **snowfall** (not SWE) from nearby NOAA GHCN-Daily stations, with a SNOTEL snow-depth-gain fallback where needed.
 - **Progressive disclosure**: secondary charts, the elevation-band comparison, the glossary (SWE, snowfall vs. SWE, ONI, % of median, elevation band, ...) and method notes are collapsed by default.
 
+## 2026/27 El Niño tracker
+
+The top of the US view, above the historical analysis.
+
+- **Live snowpack**: `/api/snotel-current` pulls the latest daily SWE and NRCS's daily median for every SNOTEL site from the AWDB REST API (cached about an hour).
+- **Basin map**: 6-digit HUC basins colored by the NRCS basin index (total SWE today over total median SWE across the basin's sites) on the NRCS iMap color scale, with % labels. A Basins/States switch is above the map. Click a basin to zoom in and see its sites.
+- **El Niño overlay**: dashed region outlines (and rings on zoomed sites) show the historical El Niño peak snowpack projection from the US view; the ranking and seasonal chart compare today with where El Niño winters usually sit on this date.
+
+The top of the Japan view has the same idea for snowfall at the 40 JMA stations.
+
+- **Live season snowfall**: `/api/jma-current` reads JMA's etrn daily pages (`daily_s1.php`) for each station and month since November 1 and returns daily new snowfall and deepest snow. Finished months are cached for days and the current month for about 30 minutes. JMA posts each day once it is complete in Japan time.
+- **% of normal so far**: season-to-date snowfall over JMA's 1991–2020 monthly normals, prorated to the latest day. Regions sum their stations; Japan is the median of regions far enough into their season (5 cm of normal per station). Each region's ranking bar carries the historical El Niño season projection, and a running-total chart compares this season with the normal and a typical El Niño winter.
+
 ## Japan view
 
 - **Same layout as the US view**: plain-language summary, ENSO phase toggle and year-range filter, a regional map with a ranking beside it, then a deep dive for one region (monthly snowfall, winter-by-winter history, snow days and big storms, stations).
@@ -23,6 +36,7 @@ Two dashboards behind top-level tabs:
 
 ## Data
 
+- `scripts/build_basin_map.sh`: downloads USGS Watershed Boundary Dataset HUC6 basins for the hydrologic regions with SNOTEL sites, clips them to the US outline and simplifies them with `mapshaper` into `public/data/snotel-basins.topo.json` (about 310 KB). Sites join to basins on the first six digits of their HUC.
 - `scripts/build_japan_map.sh`: downloads JMA's forecast-area GIS data, drops distant island groups and simplifies it with `mapshaper` into `src/data/japan-forecast-areas.topo.json` (about 125 KB). `src/lib/japan/map.ts` assigns each area to one of the eight regions.
 - `scripts/ingest_snotel_enso.py`: full ingest of station metadata, per-station water-year histories, ENSO classification and 28 benchmark daily storm records into `public/data/` (about 4 minutes).
 - `scripts/build_monthly_by_year.py`: per-water-year monthly regional site averages (SWE, snow depth, temperature) by region and elevation band, written to `public/data/snotel-monthly-by-year.json`, so the seasonal curves can be rebuilt for any year range (about 2 minutes). It reads `snotel-stations.json`, so run it after the ingest:

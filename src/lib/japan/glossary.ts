@@ -8,6 +8,7 @@ export type JapanGlossaryKey =
   | "seaOfJapanSide"
   | "pacificSide"
   | "monsoon"
+  | "pctNormalSoFar"
   | "lowConfidence";
 
 export const JAPAN_GLOSSARY: Record<JapanGlossaryKey, { term: string; definition: string }> = {
@@ -45,6 +46,11 @@ export const JAPAN_GLOSSARY: Record<JapanGlossaryKey, { term: string; definition
     term: "Winter monsoon",
     definition:
       "The cold northwest wind that blows from Siberia toward Japan through most of the winter. A stronger monsoon means more frequent, colder snowstorms on the Sea of Japan side.",
+  },
+  pctNormalSoFar: {
+    term: "% of normal so far",
+    definition:
+      "Snowfall since November 1 compared with JMA's 1991–2020 normal for the same stretch of the season, the way JMA reports 平年比. Each month's normal is spread evenly over its days, so on December 15 the normal so far is November's normal plus half of December's.",
   },
   lowConfidence: GLOSSARY.lowConfidence,
 };

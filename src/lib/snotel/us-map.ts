@@ -61,6 +61,9 @@ export function projectLonLat(lon: number, lat: number): [number, number] | null
   return projection([lon, lat]);
 }
 
+/** The same Albers USA path generator the state map uses, for other overlays such as basins. */
+export const mapPath = pathGen;
+
 export interface MapViewBox {
   x: number;
   y: number;
@@ -105,12 +108,11 @@ export function zoomMapView(view: MapViewBox, factor: number, anchorX: number, a
   });
 }
 
-export function fitMapView(bounds: [[number, number], [number, number]]): MapViewBox {
+export function fitMapView(bounds: [[number, number], [number, number]], pad = 0.22): MapViewBox {
   const [[x0, y0], [x1, y1]] = bounds;
   if (![x0, y0, x1, y1].every((n) => Number.isFinite(n))) return FULL_MAP_VIEW;
   const bw = Math.max(x1 - x0, 12);
   const bh = Math.max(y1 - y0, 12);
-  const pad = 0.22;
   const aspect = MAP_WIDTH / MAP_HEIGHT;
   let w = bw * (1 + pad * 2);
   let h = bh * (1 + pad * 2);
