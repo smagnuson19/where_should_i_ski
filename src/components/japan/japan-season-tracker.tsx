@@ -401,7 +401,7 @@ export function JapanSeasonTracker({ dataset, range, selectedRegion, onSelectReg
               JMA&apos;s historical weather data pages
             </a>
             , which post each day once it is complete in Japan time. Recent days are preliminary and JMA can revise them.
-            The current month refreshes about every 30 minutes. Stations more than three days behind the newest report
+            The data is collected once a day, around 3 AM Japan time. Stations more than three days behind the newest report
             are left out.
           </p>
           <p>

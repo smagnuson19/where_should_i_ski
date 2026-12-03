@@ -18,14 +18,28 @@ Two dashboards behind top-level tabs:
 
 The top of the US view, above the historical analysis.
 
-- **Live snowpack**: `/api/snotel-current` pulls the latest daily SWE and NRCS's daily median for every SNOTEL site from the AWDB REST API (cached about an hour).
+- **Live snowpack**: `/api/snotel-current` serves the latest daily SWE and NRCS's daily median for every SNOTEL site from the AWDB REST API (see daily snapshots below).
 - **Basin map**: 6-digit HUC basins colored by the NRCS basin index (total SWE today over total median SWE across the basin's sites) on the NRCS iMap color scale, with % labels. A Basins/States switch is above the map. Click a basin to zoom in and see its sites.
 - **El Niño overlay**: dashed region outlines (and rings on zoomed sites) show the historical El Niño peak snowpack projection from the US view; the ranking and seasonal chart compare today with where El Niño winters usually sit on this date.
 
 The top of the Japan view has the same idea for snowfall at the 40 JMA stations.
 
 - **Live season snowfall**: `/api/jma-current` reads JMA's etrn daily pages (`daily_s1.php`) for each station and month since November 1 and returns daily new snowfall and deepest snow. Finished months are cached for days and the current month for about 30 minutes. JMA posts each day once it is complete in Japan time.
-- **% of normal so far**: season-to-date snowfall over JMA's 1991–2020 monthly normals, prorated to the latest day. Regions sum their stations; Japan is the median of regions far enough into their season (5 cm of normal per station). Each region's ranking bar carries the historical El Niño season projection, and a running-total chart compares this season with the normal and a typical El Niño winter.
+- **% of normal so far** (Japan): season-to-date snowfall over JMA's 1991–2020 monthly normals, prorated to the latest day. Regions sum their stations; Japan is the median of regions far enough into their season (5 cm of normal per station). Each region's ranking bar carries the historical El Niño season projection, and a running-total chart compares this season with the normal and a typical El Niño winter.
+
+### Daily snapshots
+
+A Vercel Cron job (`vercel.ts`) calls `/api/cron/daily-snapshot` at 18:00 UTC (10 AM Pacific, 3 AM Japan). It fetches SNOTEL and JMA fresh and writes each to a private Vercel Blob store twice: `snapshots/latest/<name>.json` and a dated copy at `snapshots/daily/YYYY-MM-DD/<name>.json` (`snotel-current` and `jma-current`, about 60–80 KB a day together). `/api/snotel-current` and `/api/jma-current` serve the latest snapshot while it is under 30 hours old. Otherwise they fetch live through `use cache` (about 30 minutes for SNOTEL and the current JMA month), and if that fails they fall back to the stale snapshot. Without a Blob store, as in local dev by default, they always fetch live.
+
+One-time setup:
+
+1. Install the CLI and link the project: `npm i -g vercel`, then `vercel link`.
+2. Create a private Blob store and connect it to the project: `vercel blob create-store where-should-i-ski-snapshots --access private` (or Storage → Create → Blob in the dashboard, with private access). Connecting it adds the Blob credentials to the project's environment.
+3. Add a cron secret for every environment: `vercel env add CRON_SECRET` with a long random value (`openssl rand -hex 32`). Vercel sends it as `Authorization: Bearer <secret>` and the route rejects anything else.
+4. Deploy to production. Crons only run on production deployments; check Settings → Cron Jobs, where **Run** triggers it on demand.
+5. Optional, to use snapshots locally: `vercel env pull .env.development.local` (Next loads it in dev and it leaves `.env.local` alone), restart `npm run dev`, then `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:4317/api/cron/daily-snapshot`.
+
+On the Hobby plan Vercel runs a cron at most once a day and only guarantees it within the scheduled hour, which this schedule allows for.
 
 ## Japan view
 

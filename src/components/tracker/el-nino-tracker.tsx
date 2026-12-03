@@ -389,7 +389,7 @@ export function ElNinoTracker({ data }: { data: SnotelData }) {
             Current SWE is the latest daily snow water equivalent (WTEQ) from the USDA NRCS AWDB, kept if it is no more
             than three days behind the newest day on the network. Each reading comes with the 1991–2020 median NRCS
             publishes for that site and day. When a site has no published median, its median is interpolated from its
-            month-end history in this app. Readings refresh about hourly.
+            month-end history in this app. Readings are collected once a day, around 10 AM Pacific.
           </p>
           <p>
             Basins, states and regions use the NRCS basin index: total SWE today across their sites divided by those
