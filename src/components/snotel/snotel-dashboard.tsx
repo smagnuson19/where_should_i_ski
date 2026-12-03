@@ -20,7 +20,12 @@ import { GlossaryPanel, Term } from "@/components/snotel/glossary";
 import { AboutData } from "@/components/snotel/about-data";
 import { TrailHero } from "@/components/trail/trail-hero";
 import { ElNinoTracker } from "@/components/tracker/el-nino-tracker";
+import { useCurrentSwe } from "@/components/tracker/use-current-swe";
+import { buildTrackerSnapshot, TrackerStation } from "@/lib/snotel/current-season";
+import { nearbySnotel, resortSnowNow, ResortSnowNow } from "@/lib/resorts/nearby-snotel";
 import { defaultYearRange } from "@/lib/snotel/year-range";
+
+const NO_LIVE = new Map<string, TrackerStation>();
 
 const HISTORY_ID = "historical-snowpack";
 
@@ -62,6 +67,21 @@ export function SnotelDashboard() {
   );
   const analysis = useRangeAnalysis(data, range.start, range.end, elevBand, selectedRegion);
   const { resorts, stats: resortStats } = useUsResorts(data?.core.ensoByWaterYear, range);
+  const { data: live, failed: liveFailed } = useCurrentSwe();
+
+  const snapshot = useMemo(
+    () => (data && live ? buildTrackerSnapshot(data.stations, live.readings, live.latestDate, data.core.regions) : null),
+    [data, live]
+  );
+  const resortSites = useMemo(
+    () => new Map(resorts.map((r) => [r.id, nearbySnotel(r, data?.stations ?? [])])),
+    [resorts, data]
+  );
+  const resortNow = useMemo(() => {
+    const out = new Map<string, ResortSnowNow>();
+    for (const [id, sites] of resortSites) out.set(id, resortSnowNow(sites, snapshot?.stations ?? NO_LIVE));
+    return out;
+  }, [resortSites, snapshot]);
 
   const q = searchQuery.trim().toLowerCase();
   const mapSites = useMemo(
@@ -112,6 +132,10 @@ export function SnotelDashboard() {
     setActiveResort(r);
     setResortModalOpen(true);
   };
+  const openStationFromResort = (st: SnotelStation) => {
+    setResortModalOpen(false);
+    openStation(st);
+  };
   const focusRegion = (regionId: string) => {
     setSelectedRegion(regionId);
     requestAnimationFrame(() =>
@@ -140,7 +164,16 @@ export function SnotelDashboard() {
         </div>
       </TrailHero>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2 pb-16 space-y-5">
-        <ElNinoTracker data={data} />
+        <ElNinoTracker
+          data={data}
+          live={live}
+          liveFailed={liveFailed}
+          snapshot={snapshot}
+          resorts={resorts}
+          resortNow={resortNow}
+          onOpenStation={openStation}
+          onOpenResort={openResort}
+        />
 
         <section id={HISTORY_ID} className="scroll-mt-20 border-t border-slate-300/80 pt-8 space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -240,6 +273,10 @@ export function SnotelDashboard() {
           onSelectRegion={setSelectedRegion}
           elevOffsetFt={elevOffsetFt}
           onElevOffsetChange={setElevOffsetFt}
+          phase={phase}
+          resorts={resorts}
+          resortStats={resortStats}
+          onOpenResort={openResort}
         />
 
         <GlossaryPanel />
@@ -266,6 +303,9 @@ export function SnotelDashboard() {
           onOpenChange={setResortModalOpen}
           unit="in"
           regionName={activeResort?.region ? core.regions[activeResort.region]?.shortName : null}
+          snowNow={activeResort ? resortNow.get(activeResort.id) : undefined}
+          live={snapshot?.stations}
+          onOpenStation={openStationFromResort}
         />
       </div>
     </>

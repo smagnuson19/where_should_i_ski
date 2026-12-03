@@ -3,7 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Earth, Minus, Plus } from "lucide-react";
 import { RegionInfo, SnotelStation } from "@/types/snotel";
+import { SkiResort } from "@/types/resorts";
 import { TrackerGroup, TrackerStation } from "@/lib/snotel/current-season";
+import { ResortSnowNow } from "@/lib/resorts/nearby-snotel";
 import { formatPct, OUTSIDE_NETWORK_COLOR } from "@/lib/snotel/enso-scale";
 import { NRCS_NO_DATA, nrcsColor } from "@/lib/snotel/nrcs-scale";
 import {
@@ -37,12 +39,18 @@ interface TrackerMapProps {
   projectionByStation: Map<string, number | null>;
   selectedRegion: string;
   onSelectRegion: (regionId: string) => void;
+  onOpenStation: (station: SnotelStation) => void;
+  /** Resorts to draw; empty when the resort layer is off. */
+  resorts: SkiResort[];
+  resortNow: Map<string, ResortSnowNow>;
+  onOpenResort: (resort: SkiResort) => void;
 }
 
 type Hover =
   | { kind: "state"; postal: string; name: string }
   | { kind: "basin"; basin: BasinShape }
   | { kind: "station"; station: SnotelStation }
+  | { kind: "resort"; resort: SkiResort }
   | null;
 
 /** A basin gets a label once it covers this share of the visible map (area / view width²). */
@@ -127,6 +135,8 @@ export function TrackerMap(props: TrackerMapProps) {
     projectionByRegion,
     projectionByStation,
     selectedRegion,
+    resorts,
+    resortNow,
   } = props;
   const [hover, setHover] = useState<Hover>(null);
   const [focusedPostal, setFocusedPostal] = useState<string | null>(null);
@@ -279,6 +289,15 @@ export function TrackerMap(props: TrackerMapProps) {
     [stations, live]
   );
 
+  const resortPoints = useMemo(
+    () =>
+      resorts.flatMap((r) => {
+        const xy = projectLonLat(r.lon, r.lat);
+        return xy ? [{ r, x: xy[0], y: xy[1] }] : [];
+      }),
+    [resorts]
+  );
+
   const basinRegion = useMemo(() => {
     const byHuc = new Map<string, string[]>();
     for (const st of stations) {
@@ -332,6 +351,16 @@ export function TrackerMap(props: TrackerMapProps) {
     if (regionId) props.onSelectRegion(regionId);
   };
 
+  const openStation = (station: SnotelStation) => {
+    if (guardClick()) return;
+    props.onOpenStation(station);
+  };
+
+  const openResort = (resort: SkiResort) => {
+    if (guardClick()) return;
+    props.onOpenResort(resort);
+  };
+
   const labels =
     showBasins && basins
       ? basins.shapes.flatMap((b) => {
@@ -348,6 +377,8 @@ export function TrackerMap(props: TrackerMapProps) {
   const hoveredStateGroup = hover?.kind === "state" ? byState.get(hover.postal) : null;
   const hoveredBasinGroup = hover?.kind === "basin" ? byBasin.get(hover.basin.huc6) : null;
   const hoveredBasinRegion = hover?.kind === "basin" ? basinRegion.get(hover.basin.huc6) : undefined;
+  const hoveredResortNow = hover?.kind === "resort" ? resortNow.get(hover.resort.id) : undefined;
+  const resortSize = 3.8 * Math.pow(k, 0.28);
 
   return (
     <div className="relative w-full overflow-hidden rounded-lg bg-alpine-haze/50">
@@ -472,9 +503,13 @@ export function TrackerMap(props: TrackerMapProps) {
             return (
               <g
                 key={st.triplet}
-                className="cursor-pointer"
+                className="cursor-pointer outline-none"
+                role="button"
+                tabIndex={-1}
+                aria-label={`${st.name}: open this season's snowpack chart`}
                 onMouseEnter={() => setHover({ kind: "station", station: st })}
                 onMouseLeave={() => setHover(null)}
+                onClick={() => openStation(st)}
               >
                 <circle cx={x} cy={y} r={Math.max(r, 5 * k)} fill="transparent" />
                 {zoomedForRings && proj !== null && (
@@ -493,6 +528,46 @@ export function TrackerMap(props: TrackerMapProps) {
               </g>
             );
           })}
+
+        {resortPoints.map(({ r, x, y }) => {
+          if (layer === "states" && focusedPostal && r.state !== focusedPostal) return null;
+          const now = resortNow.get(r.id);
+          const active = hover?.kind === "resort" && hover.resort.id === r.id;
+          const dimmed = selectedRegion !== "ALL" && r.region !== selectedRegion;
+          const size = active ? resortSize * 1.4 : resortSize;
+          return (
+            <g
+              key={`resort-${r.id}`}
+              className="cursor-pointer outline-none"
+              role="button"
+              tabIndex={0}
+              aria-label={`${r.name}: nearby snowpack ${formatPct(now?.pctOfMedian)} of median today`}
+              onMouseEnter={() => setHover({ kind: "resort", resort: r })}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover({ kind: "resort", resort: r })}
+              onBlur={() => setHover(null)}
+              onClick={() => openResort(r)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  props.onOpenResort(r);
+                }
+              }}
+            >
+              <rect
+                x={x - size}
+                y={y - size}
+                width={size * 2}
+                height={size * 2}
+                transform={`rotate(45 ${x} ${y})`}
+                fill={nrcsColor(now?.pctOfMedian)}
+                fillOpacity={dimmed ? 0.3 : 1}
+                stroke="#1c2a21"
+                strokeWidth={(active ? 1.8 : 0.9) * k}
+              />
+            </g>
+          );
+        })}
 
         {labels.map(({ b, pct, cx, cy }) => {
           const font = 11.5 * k;
@@ -666,6 +741,50 @@ export function TrackerMap(props: TrackerMapProps) {
             Niño peak projection is{" "}
             <strong className="text-orange-700">{formatPct(projectionByStation.get(hover.station.triplet))}</strong>.
           </p>
+          <p className="mt-1.5 text-[11px] font-medium text-pine-700">Click for this season&apos;s SWE and snow depth.</p>
+        </div>
+      )}
+
+      {hover?.kind === "resort" && (
+        <div className={CARD}>
+          <div className="font-semibold text-slate-950 text-sm leading-tight">{hover.resort.name}</div>
+          <div className="text-[11px] text-slate-600">
+            {hover.resort.state}
+            {hover.resort.region ? ` · ${regions[hover.resort.region]?.shortName}` : ""} · base{" "}
+            {Math.round(hover.resort.baseM * 3.28084).toLocaleString()} ft · summit{" "}
+            {Math.round(hover.resort.summitM * 3.28084).toLocaleString()} ft
+          </div>
+          {hoveredResortNow && hoveredResortNow.sites.length > 0 ? (
+            <>
+              <p className="mt-2 leading-relaxed">
+                Nearby SNOTEL snowpack is{" "}
+                <strong className="text-slate-950">{formatPct(hoveredResortNow.pctOfMedian)}</strong> of median for this
+                date.
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {hoveredResortNow.sites.map(({ station, distanceKm, elevGapFt }) => {
+                  const row = live.get(station.triplet);
+                  return (
+                    <li key={station.triplet} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate">
+                        {station.name}{" "}
+                        <span className="text-slate-500">
+                          {distanceKm} km · {elevGapFt >= 0 ? "+" : "−"}
+                          {Math.abs(elevGapFt).toLocaleString()} ft vs base
+                        </span>
+                      </span>
+                      <span className="font-mono font-semibold shrink-0">
+                        {row ? `${inches(row.swe)} · ${formatPct(row.pctOfMedian)}` : "no reading"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-2 leading-relaxed text-slate-600">No SNOTEL site within 55 km of this resort.</p>
+          )}
+          <p className="mt-1.5 text-[11px] font-medium text-pine-700">Click for the resort&apos;s details.</p>
         </div>
       )}
     </div>

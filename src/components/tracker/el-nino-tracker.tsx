@@ -1,17 +1,27 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, Loader2, Mountain } from "lucide-react";
+import { SnotelStation } from "@/types/snotel";
+import { SkiResort } from "@/types/resorts";
 import { SnotelData } from "@/components/snotel/use-snotel-data";
 import { useRangeAnalysis } from "@/components/snotel/use-range-analysis";
-import { useCurrentSwe } from "@/components/tracker/use-current-swe";
 import { TrackerLayer, TrackerMap } from "@/components/tracker/tracker-map";
 import { useBasinShapes } from "@/components/tracker/use-basin-shapes";
 import { SeasonOverlayChart } from "@/components/tracker/season-overlay-chart";
+import { TrackerResortList } from "@/components/tracker/tracker-resort-list";
+import { Switch } from "@/components/ui/switch";
 import { Term } from "@/components/snotel/glossary";
 import { Disclosure } from "@/components/snotel/disclosure";
 import { SNAPSHOT_LABELS } from "@/lib/snotel/range-seasonal-storms";
-import { buildTrackerSnapshot, trackingGap, TrackerGroup, TrackerStation } from "@/lib/snotel/current-season";
+import {
+  CurrentSweResponse,
+  trackingGap,
+  TrackerGroup,
+  TrackerSnapshot,
+  TrackerStation,
+} from "@/lib/snotel/current-season";
+import { ResortSnowNow } from "@/lib/resorts/nearby-snotel";
 import { formatPct } from "@/lib/snotel/enso-scale";
 import { NRCS_BINS, NRCS_NO_DATA, nrcsColor } from "@/lib/snotel/nrcs-scale";
 import { axisLeft, barGeometry } from "@/lib/snotel/tracker-bars";
@@ -145,22 +155,35 @@ function RegionRanking({
   );
 }
 
+interface ElNinoTrackerProps {
+  data: SnotelData;
+  live: CurrentSweResponse | null;
+  liveFailed: boolean;
+  snapshot: TrackerSnapshot | null;
+  resorts: SkiResort[];
+  resortNow: Map<string, ResortSnowNow>;
+  onOpenStation: (station: SnotelStation) => void;
+  onOpenResort: (resort: SkiResort) => void;
+}
+
+const NO_RESORTS: SkiResort[] = [];
+
 /** Live 2026/27 snowpack vs the El Niño projection; rendered at the top of the United States view. */
-export function ElNinoTracker({ data }: { data: SnotelData }) {
-  const { data: live, failed: liveFailed } = useCurrentSwe();
+export function ElNinoTracker(props: ElNinoTrackerProps) {
+  const { data, live, liveFailed, snapshot, resorts, resortNow } = props;
   const [selectedRegion, setSelectedRegion] = useState("ALL");
   const [layer, setLayer] = useState<TrackerLayer>("basins");
+  const [showResorts, setShowResorts] = useState(false);
   const { basins, failed: basinsFailed } = useBasinShapes(layer === "basins");
 
   const firstYear = data.core.earliestWaterYear;
   const lastYear = data.core.latestWaterYear;
   const range = useMemo(() => defaultYearRange(firstYear, lastYear), [firstYear, lastYear]);
   const analysis = useRangeAnalysis(data, range.start, range.end, "ALL", selectedRegion);
-
-  const snapshot = useMemo(() => {
-    if (!live) return null;
-    return buildTrackerSnapshot(data.stations, live.readings, live.latestDate, data.core.regions);
-  }, [data, live]);
+  const regionResorts = useMemo(
+    () => resorts.filter((r) => selectedRegion === "ALL" || r.region === selectedRegion),
+    [resorts, selectedRegion]
+  );
 
   const projectionByRegion = useMemo(() => {
     const out: Record<string, number | null> = {};
@@ -263,6 +286,14 @@ export function ElNinoTracker({ data }: { data: SnotelData }) {
                   Loading live SWE
                 </span>
               )}
+              {resorts.length > 0 && (
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer bg-slate-100/70 border border-slate-200 px-3 py-1 rounded-lg hover:border-slate-300 transition">
+                  <Mountain className="w-3.5 h-3.5 text-pine-600" />
+                  Ski resorts
+                  {showResorts && <span className="font-mono text-slate-600">({resorts.length})</span>}
+                  <Switch checked={showResorts} onCheckedChange={(v) => setShowResorts(Boolean(v))} />
+                </label>
+              )}
               <div role="radiogroup" aria-label="Map layer" className="inline-flex rounded-lg border border-slate-300 bg-slate-200/70 p-0.5">
                 {(["basins", "states"] as const).map((option) => (
                   <button
@@ -305,6 +336,10 @@ export function ElNinoTracker({ data }: { data: SnotelData }) {
             projectionByStation={projectionByStation}
             selectedRegion={selectedRegion}
             onSelectRegion={setSelectedRegion}
+            onOpenStation={props.onOpenStation}
+            resorts={showResorts ? resorts : NO_RESORTS}
+            resortNow={resortNow}
+            onOpenResort={props.onOpenResort}
           />
           <div className="space-y-2.5 pt-1 text-xs text-slate-700">
             <p className="leading-relaxed">
@@ -322,7 +357,7 @@ export function ElNinoTracker({ data }: { data: SnotelData }) {
               )}{" "}
               <span className="font-mono text-slate-800">100%</span> is typical for this date. The dashed outline is
               our El Niño <Term k="peakSwe">peak snowpack</Term> projection. Zoom in and each site wears that projection
-              as a ring.
+              as a ring. Click a site to see how its SWE and snow depth are tracking against the median this season.
             </p>
             <NrcsScale />
             <div className="flex flex-wrap gap-4 text-[11px] text-slate-600">
@@ -334,6 +369,12 @@ export function ElNinoTracker({ data }: { data: SnotelData }) {
                 <span className="w-2.5 h-2.5 rounded-full border-2 border-orange-600 bg-sky-400" />
                 Zoomed site: fill is today, ring is the projection
               </span>
+              {showResorts && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rotate-45 border border-slate-700 bg-[#5ccf55]" />
+                  Ski resort: fill is today at its nearest SNOTEL sites
+                </span>
+              )}
               {layer === "basins" && <span>Click a basin to zoom in and focus its region.</span>}
             </div>
           </div>
@@ -354,6 +395,15 @@ export function ElNinoTracker({ data }: { data: SnotelData }) {
           />
         </div>
       </section>
+
+      {showResorts && (
+        <TrackerResortList
+          resorts={regionResorts}
+          resortNow={resortNow}
+          scopeLabel={selectedRegion === "ALL" ? "the West" : core.regions[selectedRegion]?.shortName ?? selectedRegion}
+          onOpenResort={props.onOpenResort}
+        />
+      )}
 
       <section className="rounded-2xl border border-slate-200/90 bg-slate-50/60 p-4 sm:p-5 space-y-3">
         <div>

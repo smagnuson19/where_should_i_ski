@@ -93,14 +93,20 @@ function mix(a: number | null | undefined, b: number | null | undefined, t: numb
   return null;
 }
 
-/** Historical end-of-month SWE, interpolated to the observation date. */
-export function normalsOnDate(curves: Record<string, StationMonthPoint>, isoDate: string) {
+/** Historical end-of-month SWE (or snow depth), interpolated to the observation date. */
+export function normalsOnDate(
+  curves: Record<string, StationMonthPoint>,
+  isoDate: string,
+  element: "swe" | "snwd" = "swe"
+) {
   const { prevMonth, month, frac } = curvePosition(isoDate);
   const prev = curves[String(prevMonth)];
   const next = curves[String(month)];
+  const medianKey = element === "swe" ? "sweMedian" : "snwdMedian";
+  const elNinoKey = element === "swe" ? "sweElNino" : "snwdElNino";
   return {
-    median: mix(prev?.sweMedian, next?.sweMedian, frac),
-    elNino: mix(prev?.sweElNino, next?.sweElNino, frac),
+    median: mix(prev?.[medianKey], next?.[medianKey], frac),
+    elNino: mix(prev?.[elNinoKey], next?.[elNinoKey], frac),
   };
 }
 

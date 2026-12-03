@@ -9,12 +9,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { EnsoPhase } from "@/types/snotel";
+import { EnsoPhase, SnotelStation } from "@/types/snotel";
 import { ResortSnowfallStats, SkiResort } from "@/types/resorts";
 import { ENSO_PHASES } from "@/types/snotel-range";
 import { formatPct, pctColor } from "@/lib/snotel/enso-scale";
+import { nrcsColor, nrcsInk } from "@/lib/snotel/nrcs-scale";
 import { PHASE_LABEL, PHASE_STYLE } from "@/lib/snotel/year-range";
-import { ExternalLink, Mountain } from "lucide-react";
+import { TrackerStation } from "@/lib/snotel/current-season";
+import { ResortSnowNow } from "@/lib/resorts/nearby-snotel";
+import { ChevronRight, ExternalLink, Mountain } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -39,6 +42,78 @@ interface ResortDetailModalProps {
   onOpenChange: (open: boolean) => void;
   unit: "in" | "cm";
   regionName?: string | null;
+  /** US only: the resort's nearest SNOTEL sites and today's readings there. */
+  snowNow?: ResortSnowNow;
+  live?: Map<string, TrackerStation>;
+  onOpenStation?: (station: SnotelStation) => void;
+}
+
+function NearbySnotel({
+  snowNow,
+  live,
+  onOpenStation,
+}: {
+  snowNow: ResortSnowNow;
+  live?: Map<string, TrackerStation>;
+  onOpenStation?: (station: SnotelStation) => void;
+}) {
+  if (!snowNow.sites.length) {
+    return (
+      <p className="text-xs text-slate-600">
+        No SNOTEL site within 55 km of this resort, so there is no live snowpack reading for it.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-950">Snowpack nearby today</h3>
+        <span className="text-xs text-slate-600">
+          Combined{" "}
+          <span
+            className="inline-block rounded px-1.5 py-0.5 font-mono font-semibold"
+            style={{ backgroundColor: nrcsColor(snowNow.pctOfMedian), color: nrcsInk(snowNow.pctOfMedian) }}
+          >
+            {formatPct(snowNow.pctOfMedian)}
+          </span>{" "}
+          of median SWE for this date
+        </span>
+      </div>
+      <ul className="space-y-1.5">
+        {snowNow.sites.map(({ station, distanceKm, elevGapFt }) => {
+          const row = live?.get(station.triplet);
+          return (
+            <li key={station.triplet}>
+              <button
+                type="button"
+                disabled={!onOpenStation}
+                onClick={() => onOpenStation?.(station)}
+                className="w-full text-left rounded-md border border-slate-200 bg-slate-50/60 px-2.5 py-2 hover:bg-slate-200/70 hover:border-pine-500/50 transition flex items-center justify-between gap-3"
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-slate-950">SNOTEL {station.name}</span>
+                  <span className="block text-[11px] text-slate-500">
+                    {distanceKm} km away · {station.elevation.toLocaleString()} ft ({elevGapFt >= 0 ? "+" : "−"}
+                    {Math.abs(elevGapFt).toLocaleString()} ft vs. base)
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0 text-xs">
+                  <span className="font-mono text-slate-900">
+                    {row ? `${row.swe.toFixed(1)} in SWE · ${formatPct(row.pctOfMedian)}` : "no reading today"}
+                  </span>
+                  {onOpenStation && (
+                    <span className="inline-flex items-center text-[11px] font-medium text-pine-700">
+                      This season <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 export function ResortDetailModal(props: ResortDetailModalProps) {
@@ -107,6 +182,8 @@ export function ResortDetailModal(props: ResortDetailModalProps) {
             </a>
           )}
         </div>
+
+        {props.snowNow && <NearbySnotel snowNow={props.snowNow} live={props.live} onOpenStation={props.onOpenStation} />}
 
         {stats && stats.match !== "none" ? (
           <>

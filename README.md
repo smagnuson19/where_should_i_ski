@@ -11,7 +11,7 @@ Two dashboards behind top-level tabs:
 - **US map front and center**: states are shaded with their SNOTEL region's typical peak snowpack (% of median) for the selected phase; click a region to focus the regional charts. Built from the bundled `us-atlas` TopoJSON with `d3-geo` (Albers USA projection, Alaska inset); no tile servers or API keys.
 - **Year-range filter**: dual slider plus presets (All years, Since 1981 (default), Since 1991, Last 20 winters). Map colors, regional medians, % of median, temperatures, storm days, elevation bands and takeaways are recomputed client-side from per-year data.
 - **Show SNOTEL sites** (off by default): plots every site on the map and lists them; click a site to open its historical popup with live daily snowfall telemetry via `/api/snotel-daily`.
-- **Show ski resorts** (off by default): diamond markers for western US downhill resorts, colored by season **snowfall** (not SWE) from nearby NOAA GHCN-Daily stations, with a SNOTEL snow-depth-gain fallback where needed.
+- **Show ski resorts** (off by default): diamond markers for western US downhill resorts, colored by season **snowfall** (not SWE) from nearby NOAA GHCN-Daily stations, with a SNOTEL snow-depth-gain fallback where needed. The region deep dive lists the region's top resorts for the selected phase, as in the Japan view.
 - **Progressive disclosure**: secondary charts, the elevation-band comparison, the glossary (SWE, snowfall vs. SWE, ONI, % of median, elevation band, ...) and method notes are collapsed by default.
 
 ## 2026/27 El Niño tracker
@@ -21,6 +21,8 @@ The top of the US view, above the historical analysis.
 - **Live snowpack**: `/api/snotel-current` serves the latest daily SWE and NRCS's daily median for every SNOTEL site from the AWDB REST API (see daily snapshots below).
 - **Basin map**: 6-digit HUC basins colored by the NRCS basin index (total SWE today over total median SWE across the basin's sites) on the NRCS iMap color scale, with % labels. A Basins/States switch is above the map. Click a basin to zoom in and see its sites.
 - **El Niño overlay**: dashed region outlines (and rings on zoomed sites) show the historical El Niño peak snowpack projection from the US view; the ranking and seasonal chart compare today with where El Niño winters usually sit on this date.
+- **Site season view**: click any SNOTEL site (on the tracker map, the historical map or a resort's popup) and its popup opens on "This Season vs. Median". `/api/snotel-station-season` returns this water year's daily SWE and snow depth with daily normals: NRCS's published SWE median through today, and the site's own 1991–2020 daily median and 10th–90th percentile range for the rest of the season and for snow depth (NRCS publishes no depth median). Depth normals fall back to every winter since 1991 when fewer than 10 winters in 1991–2020 qualify. The popup shows today's % of median, where today ranks among those winters, progress toward NRCS's median peak, the last 7 days, and a typical El Niño line. Each site's normals are cached for a week and its season-to-date readings for about 30 minutes.
+- **Ski resorts**: the "Ski resorts" switch adds the western resorts to the tracker map, colored by today's snowpack at their nearest SNOTEL sites (up to 3 within 25 km, or the nearest within 55 km), with a ranked list below the map. A resort's popup lists those sites with today's readings and links to each site's season view.
 
 The top of the Japan view has the same idea for snowfall at the 40 JMA stations.
 

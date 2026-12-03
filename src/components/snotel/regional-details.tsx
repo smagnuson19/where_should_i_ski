@@ -3,11 +3,13 @@
 import React from "react";
 import { Mountain } from "lucide-react";
 import { TrailMark } from "@/components/trail/trail-mark";
-import { SeasonalMonthPoint, SnotelCoreData, SnotelStation, StormSummaryMetrics } from "@/types/snotel";
+import { EnsoPhase, SeasonalMonthPoint, SnotelCoreData, SnotelStation, StormSummaryMetrics } from "@/types/snotel";
 import { RegionRangeSummary, StationRangeStats, YearRange } from "@/types/snotel-range";
+import { ResortSnowfallStats, SkiResort } from "@/types/resorts";
 import { Slider } from "@/components/ui/slider";
 import { KpiCards } from "@/components/snotel/kpi-cards";
 import { RegionalCharts } from "@/components/snotel/regional-charts";
+import { TopResorts } from "@/components/resorts/top-resorts";
 import { winterSpan } from "@/lib/snotel/year-range";
 
 export const REGION_DETAILS_ID = "region-details";
@@ -26,6 +28,10 @@ interface RegionalDetailsProps {
   onSelectRegion: (regionId: string) => void;
   elevOffsetFt: number;
   onElevOffsetChange: (ft: number) => void;
+  phase: EnsoPhase;
+  resorts: SkiResort[];
+  resortStats: Map<string, ResortSnowfallStats>;
+  onOpenResort: (resort: SkiResort) => void;
 }
 
 export function RegionalDetails(props: RegionalDetailsProps) {
@@ -123,6 +129,15 @@ export function RegionalDetails(props: RegionalDetailsProps) {
         range={props.range}
         sweMultiplier={sweMultiplier}
         tempOffsetF={tempOffsetF}
+      />
+
+      <TopResorts
+        resorts={props.resorts.filter((r) => selectedRegion === "ALL" || r.region === selectedRegion)}
+        stats={props.resortStats}
+        phase={props.phase}
+        regionName={selectedRegion === "ALL" ? "All Western regions" : core.regions[selectedRegion]?.shortName ?? selectedRegion}
+        unit="in"
+        onOpenResort={props.onOpenResort}
       />
     </section>
   );

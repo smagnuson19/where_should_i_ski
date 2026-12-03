@@ -44,9 +44,11 @@ import {
   Loader2,
   MapPin,
   Mountain,
+  Snowflake,
   ThermometerSnowflake,
   TrendingUp,
 } from "lucide-react";
+import { StationSeasonPanel } from "@/components/snotel/station-season-panel";
 
 interface StationHistoryModalProps {
   station: SnotelStation | null;
@@ -120,9 +122,11 @@ export function StationHistoryModal({
     error: string | null;
   } | null>(null);
   const [initializedFor, setInitializedFor] = useState<SnotelStation | null>(null);
+  const [tab, setTab] = useState<string>("season");
 
   if (station && station !== initializedFor) {
     setInitializedFor(station);
+    setTab("season");
     setTargetElev(station.elevation);
     setSelectedDailyWy(station.latestYear >= 2023 ? "2023" : String(station.latestYear));
   }
@@ -268,139 +272,12 @@ export function StationHistoryModal({
           </div>
         </DialogHeader>
 
-        {/* Interactive Elevation & Lapse-Rate Adjuster for this SNOTEL site */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 mt-1">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-            <div className="text-xs font-semibold uppercase tracking-wider text-pine-600 flex items-center gap-1.5">
-              <Mountain className="w-4 h-4" />
-              <span>Site Elevation & Orographic Lapse-Rate Adjuster</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-600">Simulated Target Elevation:</span>
-              <span className="font-mono font-bold text-slate-950 bg-slate-200 px-2 py-0.5 rounded">
-                {targetElev.toLocaleString()} ft (
-                {elevDeltaThousands >= 0 ? "+" : ""}
-                {Math.round(elevDeltaThousands * 1000).toLocaleString()} ft vs gauge)
-              </span>
-              {targetElev !== station.elevation && (
-                <button
-                  onClick={() => setTargetElev(station.elevation)}
-                  className="text-pine-600 hover:underline text-[11px]"
-                >
-                  Reset to {station.elevation.toLocaleString()} ft
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-            <div className="min-w-0">
-              <div className="flex justify-between gap-2 text-[11px] text-slate-700 mb-1.5">
-                <span>Target Elevation (3,000 – 12,500 ft)</span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-pine-700">{targetElev.toLocaleString()} ft</span>
-              </div>
-              <Slider
-                value={[targetElev]}
-                min={3000}
-                max={12500}
-                step={100}
-                onValueChange={(v) => setTargetElev(Array.isArray(v) ? v[0] : v)}
-              />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex justify-between gap-2 text-[11px] text-slate-700 mb-1.5">
-                <span>Temp Lapse Rate (°F / 1,000 ft)</span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-amber-700">
-                  -{lapseRateTemp.toFixed(1)}°F/kft ({tempAdjustmentF >= 0 ? "+" : ""}
-                  {tempAdjustmentF.toFixed(1)}°F)
-                </span>
-              </div>
-              <Slider
-                value={[lapseRateTemp]}
-                min={2.0}
-                max={5.5}
-                step={0.1}
-                onValueChange={(v) => setLapseRateTemp(Array.isArray(v) ? v[0] : v)}
-              />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex justify-between gap-2 text-[11px] text-slate-700 mb-1.5">
-                <span>Orographic SWE Gradient (% / 1,000 ft)</span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-emerald-700">
-                  +{orographicSwePct}%/kft (×{sweMultiplier.toFixed(2)})
-                </span>
-              </div>
-              <Slider
-                value={[orographicSwePct]}
-                min={0}
-                max={18}
-                step={1}
-                onValueChange={(v) => setOrographicSwePct(Array.isArray(v) ? v[0] : v)}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Summary KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-            <div className="text-[11px] text-slate-600">Historical Median Peak SWE</div>
-            <div className="text-lg font-bold text-slate-950 mt-0.5">
-              {(station.medianPeakSwe * sweMultiplier).toFixed(1)} in
-            </div>
-            <div className="text-[11px] text-slate-600">
-              Peak Depth:{" "}
-              {station.medianPeakSnwd
-                ? `${(station.medianPeakSnwd * sweMultiplier).toFixed(0)} in`
-                : "N/A"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-orange-500/30 bg-orange-50/20 p-3">
-            <div className="text-[11px] text-orange-700">El Niño Median Peak SWE</div>
-            <div className="text-lg font-bold text-orange-600 mt-0.5">
-              {(station.elNinoPeakSwe * sweMultiplier).toFixed(1)} in
-            </div>
-            <div className="text-[11px] text-orange-700/80">
-              {station.elNinoPctMedian}% of All-Year Median
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-sky-500/30 bg-sky-50/20 p-3">
-            <div className="text-[11px] text-sky-700">La Niña Median Peak SWE</div>
-            <div className="text-lg font-bold text-sky-600 mt-0.5">
-              {(station.laNinaPeakSwe * sweMultiplier).toFixed(1)} in
-            </div>
-            <div className="text-[11px] text-sky-700/80">
-              {station.laNinaPctMedian}% of All-Year Median
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-            <div className="text-[11px] text-slate-600">Nov–Mar Mean Winter Temp</div>
-            <div className="text-lg font-bold text-emerald-600 mt-0.5">
-              {station.winterTavg !== null
-                ? `${(station.winterTavg + tempAdjustmentF).toFixed(1)}°F`
-                : "N/A"}
-            </div>
-            <div className="text-[11px] text-slate-600">
-              EN:{" "}
-              {station.elNinoWinterTavg !== null
-                ? `${(station.elNinoWinterTavg + tempAdjustmentF).toFixed(1)}°F`
-                : "–"}{" "}
-              | LN:{" "}
-              {station.laNinaWinterTavg !== null
-                ? `${(station.laNinaWinterTavg + tempAdjustmentF).toFixed(1)}°F`
-                : "–"}
-            </div>
-          </div>
-        </div>
-
-        {/* Detailed Historical Tabs */}
-        <Tabs defaultValue="seasonal" className="w-full mt-1">
+        <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="w-full mt-1">
           <TabsList className="bg-slate-50 border border-slate-200 w-full justify-start flex-wrap h-auto p-1">
+            <TabsTrigger value="season" className="text-xs">
+              <Snowflake className="w-3.5 h-3.5 mr-1.5" />
+              This Season vs. Median
+            </TabsTrigger>
             <TabsTrigger value="seasonal" className="text-xs">
               <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
               Seasonal ENSO Curves (Oct–Sep)
@@ -414,6 +291,144 @@ export function StationHistoryModal({
               Live Daily Snowfall Events & Temp Trace
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="season" className="mt-3">
+            <StationSeasonPanel station={station} />
+          </TabsContent>
+
+          {tab !== "season" && (
+            <>
+              {/* Interactive Elevation & Lapse-Rate Adjuster for this SNOTEL site */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 mt-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-pine-600 flex items-center gap-1.5">
+                    <Mountain className="w-4 h-4" />
+                    <span>Site Elevation & Orographic Lapse-Rate Adjuster</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-slate-600">Simulated Target Elevation:</span>
+                    <span className="font-mono font-bold text-slate-950 bg-slate-200 px-2 py-0.5 rounded">
+                      {targetElev.toLocaleString()} ft (
+                      {elevDeltaThousands >= 0 ? "+" : ""}
+                      {Math.round(elevDeltaThousands * 1000).toLocaleString()} ft vs gauge)
+                    </span>
+                    {targetElev !== station.elevation && (
+                      <button
+                        onClick={() => setTargetElev(station.elevation)}
+                        className="text-pine-600 hover:underline text-[11px]"
+                      >
+                        Reset to {station.elevation.toLocaleString()} ft
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                  <div className="min-w-0">
+                    <div className="flex justify-between gap-2 text-[11px] text-slate-700 mb-1.5">
+                      <span>Target Elevation (3,000 – 12,500 ft)</span>
+                      <span className="shrink-0 whitespace-nowrap font-mono text-pine-700">{targetElev.toLocaleString()} ft</span>
+                    </div>
+                    <Slider
+                      value={[targetElev]}
+                      min={3000}
+                      max={12500}
+                      step={100}
+                      onValueChange={(v) => setTargetElev(Array.isArray(v) ? v[0] : v)}
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex justify-between gap-2 text-[11px] text-slate-700 mb-1.5">
+                      <span>Temp Lapse Rate (°F / 1,000 ft)</span>
+                      <span className="shrink-0 whitespace-nowrap font-mono text-amber-700">
+                        -{lapseRateTemp.toFixed(1)}°F/kft ({tempAdjustmentF >= 0 ? "+" : ""}
+                        {tempAdjustmentF.toFixed(1)}°F)
+                      </span>
+                    </div>
+                    <Slider
+                      value={[lapseRateTemp]}
+                      min={2.0}
+                      max={5.5}
+                      step={0.1}
+                      onValueChange={(v) => setLapseRateTemp(Array.isArray(v) ? v[0] : v)}
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex justify-between gap-2 text-[11px] text-slate-700 mb-1.5">
+                      <span>Orographic SWE Gradient (% / 1,000 ft)</span>
+                      <span className="shrink-0 whitespace-nowrap font-mono text-emerald-700">
+                        +{orographicSwePct}%/kft (×{sweMultiplier.toFixed(2)})
+                      </span>
+                    </div>
+                    <Slider
+                      value={[orographicSwePct]}
+                      min={0}
+                      max={18}
+                      step={1}
+                      onValueChange={(v) => setOrographicSwePct(Array.isArray(v) ? v[0] : v)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Summary KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+                  <div className="text-[11px] text-slate-600">Historical Median Peak SWE</div>
+                  <div className="text-lg font-bold text-slate-950 mt-0.5">
+                    {(station.medianPeakSwe * sweMultiplier).toFixed(1)} in
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Peak Depth:{" "}
+                    {station.medianPeakSnwd
+                      ? `${(station.medianPeakSnwd * sweMultiplier).toFixed(0)} in`
+                      : "N/A"}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-orange-500/30 bg-orange-50/20 p-3">
+                  <div className="text-[11px] text-orange-700">El Niño Median Peak SWE</div>
+                  <div className="text-lg font-bold text-orange-600 mt-0.5">
+                    {(station.elNinoPeakSwe * sweMultiplier).toFixed(1)} in
+                  </div>
+                  <div className="text-[11px] text-orange-700/80">
+                    {station.elNinoPctMedian}% of All-Year Median
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-sky-500/30 bg-sky-50/20 p-3">
+                  <div className="text-[11px] text-sky-700">La Niña Median Peak SWE</div>
+                  <div className="text-lg font-bold text-sky-600 mt-0.5">
+                    {(station.laNinaPeakSwe * sweMultiplier).toFixed(1)} in
+                  </div>
+                  <div className="text-[11px] text-sky-700/80">
+                    {station.laNinaPctMedian}% of All-Year Median
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+                  <div className="text-[11px] text-slate-600">Nov–Mar Mean Winter Temp</div>
+                  <div className="text-lg font-bold text-emerald-600 mt-0.5">
+                    {station.winterTavg !== null
+                      ? `${(station.winterTavg + tempAdjustmentF).toFixed(1)}°F`
+                      : "N/A"}
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    EN:{" "}
+                    {station.elNinoWinterTavg !== null
+                      ? `${(station.elNinoWinterTavg + tempAdjustmentF).toFixed(1)}°F`
+                      : "–"}{" "}
+                    | LN:{" "}
+                    {station.laNinaWinterTavg !== null
+                      ? `${(station.laNinaWinterTavg + tempAdjustmentF).toFixed(1)}°F`
+                      : "–"}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Tab 1: Seasonal Water-Year Curve */}
           <TabsContent value="seasonal" className="space-y-4 mt-3">
